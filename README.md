@@ -482,10 +482,6 @@ python -m tokenpanel serve --port 8765
 pip install fastapi uvicorn
 ```
 
-## License
-
-MIT
-
 <!-- project-chart:start -->
 
 ## Commit History
@@ -494,3 +490,8 @@ MIT
 
 <sub>Cumulative commits · generated from git history on 2026-12-02</sub>
 <!-- project-chart:end -->
+
+## License
+
+MIT
+
