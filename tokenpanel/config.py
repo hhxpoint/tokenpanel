@@ -89,6 +89,68 @@ SOURCES = {
         _APP_SUPPORT / "WorkBuddy" / "workbuddy.db",
         _APPDATA / "WorkBuddy" / "workbuddy.db",
     ]),
+    "workbuddy-projects": _source("TP_WORKBUDDY_DIR", [
+        HOME / ".workbuddy" / "projects",
+        _APP_SUPPORT / "WorkBuddy" / "projects",
+        _APPDATA / "WorkBuddy" / "projects",
+    ]),
+    # 注意：Qoder 客户端自身会注入 QODER_CONFIG_DIR / QODERCN_CONFIG_DIR 指向当前版本，
+    # 面板需要同时盘点国内版与国际版，所以只认面板自己的 TP_* 覆盖变量。
+    "qoder-cn": _source("TP_QODER_CN_DIR", [
+        HOME / ".qoder-cn",
+        _APP_SUPPORT / "Qoder CN",
+    ]),
+    "qoder": _source("TP_QODER_DIR", [
+        HOME / ".qoder",
+        _APP_SUPPORT / "Qoder",
+    ]),
+    "zcode": _source("TP_ZCODE_DB", [
+        HOME / ".zcode" / "cli" / "db" / "db.sqlite",
+        _APP_SUPPORT / "ZCode" / "cli" / "db" / "db.sqlite",
+    ]),
+    "ccswitch": _source("TP_CCSWITCH_DB", [
+        HOME / ".cc-switch" / "cc-switch.db",
+        _APP_SUPPORT / "cc-switch" / "cc-switch.db",
+    ]),
+    "codebuddy": _source("CODEBUDDY_CONFIG_DIR", [
+        HOME / ".codebuddy",
+        _APP_SUPPORT / "CodeBuddy",
+    ]),
+    "codebuddy-ide": _source("TP_CODEBUDDY_IDE_DIR", [
+        _LAPPDATA / "CodeBuddyExtension" / "Data",
+        _APP_SUPPORT / "CodeBuddyExtension" / "Data",
+        _XDG_DATA / "CodeBuddyExtension" / "Data",
+    ]),
+    "copilot": _source("TP_COPILOT_DIR", [
+        HOME / ".copilot" / "session-state",
+        _APP_SUPPORT / "Copilot" / "session-state",
+    ]),
+    "gemini": _source("TP_GEMINI_DIR", [
+        HOME / ".gemini",
+        _APP_SUPPORT / "Gemini",
+    ]),
+    "kimi": _source("KIMI_CODE_HOME", [
+        HOME / ".kimi-code",
+        _XDG_CONFIG / "kimi-code",
+        _APP_SUPPORT / "Kimi Code",
+    ]),
+}
+
+# 服务端与探索页面共用的「配置根目录」（技能 / MCP / 插件的来源）
+CONFIG_ROOTS = {
+    "claude": HOME / ".claude",
+    "codex": HOME / ".codex",
+    "dsh": HOME / ".dsh",
+    "opencode": _XDG_CONFIG / "opencode",
+    "workbuddy": HOME / ".workbuddy",
+    "qoder-cn": SOURCES["qoder-cn"],
+    "qoder": SOURCES["qoder"],
+    "zcode": HOME / ".zcode" / "cli",
+    "codebuddy": SOURCES["codebuddy"],
+    "codebuddy-ide": Path(_LAPPDATA / "CodeBuddyExtension"),
+    "copilot": HOME / ".copilot",
+    "gemini": SOURCES["gemini"],
+    "kimi": SOURCES["kimi"],
 }
 
 # 全量重扫的阈值：单文件超过这个大小就跳过（防止误读巨大文件卡死）。

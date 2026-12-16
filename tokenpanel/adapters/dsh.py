@@ -12,7 +12,7 @@ import sqlite3
 from pathlib import Path
 
 from .. import db
-from .base import Adapter, ScanResult, iter_files, short_project, to_ms
+from .base import Adapter, ScanResult, clean_title, iter_files, short_project, to_ms
 
 try:
     import zstandard as zstd
@@ -37,16 +37,33 @@ class DshAdapter(Adapter):
             if self.root.exists():
                 res.errors.append("缺少 zstandard 依赖，已跳过 dsh")
             return res
+        sessions: dict[str, dict] = {}
         for path in iter_files(self.root, (".jsonl.zst", ".jsonl.zstd")):
             try:
                 stat = path.stat()
                 res.files += 1
                 if not force and not db.should_scan(conn, str(path), stat.st_mtime, stat.st_size):
                     continue
-                added = self._scan_file(path, res)
+                added = self._scan_file(path, res, sessions)
                 db.mark_file(conn, str(path), self.name, stat.st_mtime, stat.st_size, added)
             except Exception as exc:
                 res.errors.append(f"{path.parent.name}/{path.name}: {exc}")
+        for sid, info in sessions.items():
+            if info.get("events", 0) <= 0:
+                continue
+            res.sessions.append(
+                self.session(
+                    client=self.name,
+                    session_id=sid,
+                    title=info.get("title"),
+                    project=info.get("project"),
+                    model=info.get("model"),
+                    first_ts=info.get("first_ts"),
+                    last_ts=info.get("last_ts"),
+                    source="dsh",
+                    path=info.get("path"),
+                )
+            )
         return res
 
     def _lines(self, path: Path):
@@ -57,7 +74,7 @@ class DshAdapter(Adapter):
                 if line:
                     yield line
 
-    def _scan_file(self, path: Path, res: ScanResult) -> int:
+    def _scan_file(self, path: Path, res: ScanResult, sessions: dict[str, dict]) -> int:
         session_id = path.parent.name
         project = None
         model = None
@@ -66,9 +83,20 @@ class DshAdapter(Adapter):
         count = 0
 
         for line in self._lines(path):
+            if (
+                '"assistant/message"' not in line
+                and '"request/context"' not in line
+                and '"request/header"' not in line
+                and '"user/message"' not in line
+                and '"type":"session"' not in line
+                and '"type": "session"' not in line
+            ):
+                continue
             try:
                 rec = json.loads(line)
             except json.JSONDecodeError:
+                continue
+            if not isinstance(rec, dict):
                 continue
             kind = rec.get("type")
             data = rec.get("data")
@@ -89,6 +117,17 @@ class DshAdapter(Adapter):
                 cfg = data.get("config") or {}
                 model = cfg.get("model") or model
                 provider = cfg.get("provider") or provider
+                continue
+
+            if kind == "user/message" and isinstance(data, dict):
+                info = sessions.setdefault(session_id, {"path": str(path)})
+                if not info.get("title"):
+                    text = data.get("text") or data.get("content")
+                    if isinstance(text, list):
+                        text = " ".join(str(x.get("text", "")) for x in text if isinstance(x, dict))
+                    title = clean_title(str(text) if text else None)
+                    if title:
+                        info["title"] = title
                 continue
 
             if kind != "assistant/message" or not isinstance(data, dict):
@@ -116,7 +155,15 @@ class DshAdapter(Adapter):
                     output_tokens=usage.get("outputTokens") or 0,
                     cache_read=usage.get("cacheReadTokens") or 0,
                     cache_write=usage.get("cacheWriteTokens") or 0,
+                    provider=provider,
+                    source="dsh",
                 )
             )
             count += 1
+            info = sessions.setdefault(session_id, {"path": str(path)})
+            info["events"] = info.get("events", 0) + 1
+            info["first_ts"] = min(info["first_ts"], ts) if info.get("first_ts") else ts
+            info["last_ts"] = max(info["last_ts"], ts) if info.get("last_ts") else ts
+            info["project"] = info.get("project") or project
+            info["model"] = info.get("model") or (f"{provider}/{model}" if provider and model else model)
         return count

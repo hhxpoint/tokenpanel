@@ -9,21 +9,56 @@ from pathlib import Path
 
 from . import config, db, discovery, logsetup, pricing, runtime
 from .adapters.base import Adapter
+from .adapters.ccswitch import CcSwitchAdapter
 from .adapters.claude import ClaudeAdapter
+from .adapters.codebuddy import CodebuddyAdapter, CodebuddyIdeAdapter
 from .adapters.codex import CodexAdapter
+from .adapters.copilot import CopilotAdapter
 from .adapters.dsh import DshAdapter
+from .adapters.gemini import GeminiAdapter
 from .adapters.generic import GenericAdapter
+from .adapters.kimi import KimiAdapter
 from .adapters.opencode import OpencodeAdapter
-from .adapters.workbuddy import WorkbuddyAdapter
+from .adapters.qoder import QoderAdapter, QoderCnAdapter
+from .adapters.workbuddy import WorkbuddyAdapter, WorkbuddyTranscriptAdapter
+from .adapters.zcode import ZcodeAdapter
 
-ADAPTER_CLASSES = [ClaudeAdapter, DshAdapter, CodexAdapter, OpencodeAdapter, WorkbuddyAdapter]
+# 顺序有意义：CC Switch 请求日志先入库（自带成本与延迟），
+# 原生适配器随后以同一主键合并，补齐项目/供应商/推理 token，不重复计数。
+ADAPTER_CLASSES: list[tuple[type[Adapter], str]] = [
+    (CcSwitchAdapter, "ccswitch"),
+    (ClaudeAdapter, "claude"),
+    (CodexAdapter, "codex"),
+    (DshAdapter, "dsh"),
+    (OpencodeAdapter, "opencode"),
+    (WorkbuddyAdapter, "workbuddy"),
+    (WorkbuddyTranscriptAdapter, "workbuddy-projects"),
+    (QoderCnAdapter, "qoder-cn"),
+    (QoderAdapter, "qoder"),
+    (ZcodeAdapter, "zcode"),
+    (CodebuddyAdapter, "codebuddy"),
+    (CodebuddyIdeAdapter, "codebuddy-ide"),
+    (CopilotAdapter, "copilot"),
+    (GeminiAdapter, "gemini"),
+    (KimiAdapter, "kimi"),
+]
 
 SOURCE_LABELS = {
+    "ccswitch": "CC Switch 代理日志",
     "claude": "Claude Code",
-    "codex": "Codex",
-    "dsh": "dsh",
+    "codex": "Codex CLI",
+    "dsh": "DeepSeek Harness",
     "opencode": "OpenCode",
-    "workbuddy": "WorkBuddy",
+    "workbuddy": "WorkBuddy 快照",
+    "workbuddy-projects": "WorkBuddy 会话",
+    "qoder-cn": "Qoder CN",
+    "qoder": "Qoder",
+    "zcode": "ZCode",
+    "codebuddy": "CodeBuddy Code",
+    "codebuddy-ide": "CodeBuddy IDE",
+    "copilot": "Copilot CLI",
+    "gemini": "Gemini CLI",
+    "kimi": "Kimi Code",
     "generic": "通用探测器",
 }
 
@@ -56,14 +91,47 @@ def generic_roots() -> list[tuple[Path, bool]]:
 
 
 def build(include_generic: bool = True) -> list[Adapter]:
-    adapters: list[Adapter] = [
-        cls(config.SOURCES.get(cls.name, config.ROOT)) for cls in ADAPTER_CLASSES
-    ]
+    adapters: list[Adapter] = []
+    for cls, source_key in ADAPTER_CLASSES:
+        try:
+            root = config.SOURCES.get(source_key, config.ROOT)
+            adapters.append(cls(root))
+        except Exception as exc:  # 单个适配器初始化失败不应拖垮整轮扫描
+            logsetup.capture(exc, f"ingest.build.{source_key}")
     if include_generic and not config.DISABLE_GENERIC:
         roots = generic_roots()
         if roots:
             adapters.append(GenericAdapter(roots))
     return adapters
+
+
+def watch_targets() -> list[Path]:
+    """实时同步要盯住的路径（适配器数据源 + 关键 SQLite 的 WAL 文件）。"""
+    targets: list[Path] = []
+    try:
+        for adapter in build(include_generic=True):
+            root = Path(getattr(adapter, "projects", adapter.root))
+            if root.exists():
+                targets.append(root)
+            elif adapter.root.exists():
+                targets.append(adapter.root)
+    except Exception:
+        pass
+    for key in ("workbuddy", "zcode", "ccswitch", "opencode"):
+        p = Path(config.SOURCES.get(key, ""))
+        if p.exists() and p.is_file():
+            targets.append(p)
+            wal = Path(str(p) + "-wal")
+            if wal.exists():
+                targets.append(wal)
+    seen: set[str] = set()
+    out: list[Path] = []
+    for p in targets:
+        s = str(p)
+        if s not in seen:
+            seen.add(s)
+            out.append(p)
+    return out
 
 
 _RUN_LOCK = threading.Lock()
@@ -111,6 +179,7 @@ def _run_locked(
     runtime.scan_note(f"计划扫描 {len(adapters)} 个数据源")
 
     total_added = 0
+    priced = 0
     with db.session() as conn:
         for adapter in adapters:
             label = SOURCE_LABELS.get(adapter.name, adapter.name)
@@ -148,6 +217,7 @@ def _run_locked(
             try:
                 added = db.upsert_events(conn, result.events)
                 credits = db.upsert_credits(conn, result.credits)
+                db.upsert_sessions(conn, result.sessions)
                 db.log_scan(conn, adapter.name, result.files, added, "; ".join(result.errors[:3]))
             except Exception as exc:  # 写库失败同样只影响这一个源
                 logsetup.capture(exc, f"scan.write.{adapter.name}")
@@ -179,6 +249,7 @@ def _run_locked(
                 "parsed": len(result.events),
                 "added": added,
                 "credits": credits,
+                "sessions": len(result.sessions),
                 "errors": result.errors[:5],
             }
 
@@ -195,6 +266,8 @@ def _run_locked(
 
     runtime.scan_note(f"完成：共新增 {total_added} 条")
     runtime.scan_finished(total_added)
+    if total_added or force or recalc_all:
+        runtime.data_updated()
     return {
         "status": "ok",
         "elapsed_ms": int((time.time() - started) * 1000),

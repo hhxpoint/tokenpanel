@@ -2,6 +2,70 @@
 
 遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## v1.0.0 — 2026-12-16
+
+一次面向「CC Switch 级完整体验」的深度重构：从单页用量面板升级为多页面本地 Agent 工作台，客户端覆盖从 6 路扩到 13 路，新增会话回放、Skills / MCP / 插件 / 提示词盘点与实时同步。详细调研与验证记录见 [DEVLOG.md](DEVLOG.md)。
+
+### 新增 · 客户端与数据源
+
+- **Qoder CN / Qoder 国际版专属适配器**（CC Switch 未覆盖）：解析 `~/.qoder-cn/projects` 与 `~/.qoder/projects` 的 assistant `usage`，token 被置零时按次记录 **Credits 积分**；自定义模型按 provider 协议换算新输入；流式快照按 `message.id` 取最大合并；子代理归入父会话；同时产出会话标题
+- **ZCode**：`~/.zcode/cli/db/db.sqlite` → `model_usage`，逐请求 token、耗时、首字延迟、状态与供应商（含 `-wal` 指纹）
+- **WorkBuddy 会话 JSONL**：`projects/**/*.jsonl` 逐次 `rawUsage`（缓存扣减、reasoning、credit、模型），跳过 `model-usage` 重复投影；保留 workbuddy.db 会话快照
+- **CC Switch 代理日志**：读取 `~/.cc-switch/cc-switch.db` 的 `proxy_request_logs`，按与原生适配器一致的事件键（`session:` / `dsh:` / `workbuddy:<sid>:<eid>` → 裸 id）合并，补齐成本、延迟、首字、状态，不重复计数
+- **CodeBuddy Code（CLI）** 与 **CodeBuddy IDE**（历史会话 `index.json` 请求级 usage，支持 `extra.modelId` 解析）
+- **GitHub Copilot CLI**（`session.usage_record` + `tokenDetails`）、**Gemini CLI**（chats JSON/JSONL）、**Kimi Code**（`wire.jsonl`，模型配对与 step.end 耗时）
+- 客户端发现表同步扩展到 20+ 个客户端位置；仍保留通用 JSONL 探测器兜底
+
+### 新增 · 数据层
+
+- 数据库 schema 升到 **v4**：`usage_event` 新增 `provider / credits / latency_ms / first_token_ms / status / source`；新增 `session_meta` 表（会话标题、项目、时间范围）；旧库打开时幂等迁移，不丢数据
+- `upsert_events` 改为冲突合并：token 取最大（流式补全）、缺失字段互补、CC Switch 原生成本覆盖回算成本、原生 provider 覆盖占位名
+- 价格表从 14 个型号扩充到 **265 个**（合并 CC Switch 内置定价表的 251 个型号，如 Claude Opus 5.5、GLM-5.4、GLM-5.3-Flash、DeepSeek V4.1 Flash 等），原有条目保持不变
+
+### 新增 · 分析 API（`api.py` 统一实现，FastAPI 与标准库服务共用）
+
+- `/api/overview` 增加成功率、平均速度、平均首字、积分合计、Qoder 摘要、会话数
+- `/api/trend` 连续日期补零 + calls/credits 序列；`/api/heatmap` 同时返回 tokens/costs/credits/calls
+- 新增 `/api/requests`（分页、排序、关键字与状态筛选）、`/api/providers`、增强 `/api/models`（命中率/成功率/速度/首字/client 列表）
+- 新增 `/api/sessions`（联表会话标题、搜索）、`/api/session`、`/api/transcript`（按需解析会话正文）
+- 新增 `/api/agents`、`/api/skills`、`/api/skill`、`/api/mcp`、`/api/plugins`、`/api/prompts`、`/api/prompt`、`/api/meta`
+- `/api/health?lite=1` 返回 `data_version`、实时同步状态与扫描进度；`/api/export` 支持 client 筛选并新增列
+- 静态资源 `/app.css`、`/app.js` 可被安全白名单访问（拒绝路径穿越）
+
+### 新增 · Agent 资产盘点
+
+- **Skills**：扫描 Claude / Qoder CN / Qoder / dsh / WorkBuddy / Codex / CodeBuddy / Copilot / OpenCode 等技能目录，解析 `SKILL.md` frontmatter，按名称去重、展示跨客户端安装矩阵与内容查看
+- **MCP**：汇总 `.claude.json`、`settings.json`、`mcp.json`、`config.toml`、`mcp-config.json`、opencode 配置与 CC Switch 数据库；环境变量 / 请求头仅输出键名，URL userinfo 与敏感 query 打码为 `***`
+- **插件 / 提示词**：Qoder enabledPlugins + installed_plugins、ZCode、Claude、Codex 插件；`commands / prompts` 目录 Markdown 模板
+
+### 新增 · 界面（完全重写）
+
+- 全新侧边栏工作台：概览、用量统计、会话、客户端、技能、MCP、插件、提示词、模型价格、技术动态、设置
+- 用量统计页：四张 KPI、53 周热力图（Tokens/成本/积分切换）、按客户端堆叠趋势（图例可开关）、请求日志 / 供应商 / 模型三视图（服务端排序、搜索、分页、导出 CSV）、成功率 / 速度 / 首字延迟
+- 会话页：列表 + 右侧详情抽屉（统计、模型拆分、请求记录、正文回放标签页）
+- 客户端页：状态卡片、能力标签、资产计数、用量入口、采集源状态与检查路径
+- 技能 / MCP / 插件 / 提示词资产页与文档查看弹窗（内置轻量 Markdown 渲染）
+- 深色模式、¥/$ 货币切换、响应式布局、空环境引导、Toast 与 Tooltip
+- 拆分为 `index.html` + `app.css` + `app.js` 三个静态文件，仍零前端依赖、无 CDN
+
+### 新增 · 实时同步
+
+- `watcher.py`：轮询数据源（含 SQLite `-wal`）指纹，防抖后自动增量采集；桌面与 `serve` 模式默认启用（`TP_WATCH_INTERVAL` 可调，0 关闭）
+- `runtime.py`：新增数据版本计数与 watcher 状态；页面轮询 `health?lite=1`，数据版本变化时静默刷新当前视图；侧边栏显示实时同步状态与扫描进度
+
+### 测试与质量
+
+- 测试从 146 项增加到 **175 项**：新增 8 类适配器、分析查询层、Agent 资产盘点、实时同步与全部新增 API 端点测试
+- 覆盖率 72.9%（门槛 70%）；`ruff`、`mypy` 全绿；`selftest` 74 项通过
+- 用本机真实数据完成全量扫描验证：CC Switch 26,417 条请求、Qoder CN 6,300+ 条积分事件、WorkBuddy 18,000+ 条、dsh 12,000+ 条等
+
+### 迁移
+
+- 旧桌面数据目录 `tokenpanel.db`（v3）可直接作为新版本数据库，首次打开自动升级到 v4
+- `QODER_CONFIG_DIR` / `QODERCN_CONFIG_DIR` 环境变量会被 Qoder 客户端自身占用，面板改用 `TP_QODER_DIR` / `TP_QODER_CN_DIR` 覆盖，默认同时扫描 `~/.qoder` 与 `~/.qoder-cn`
+
+---
+
 ## v0.4.0 — 2026-11-23
 
 这一版不加功能，只补「出问题时能不能定位」和「改代码时会不会踩坑」。

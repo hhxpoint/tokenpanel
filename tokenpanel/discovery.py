@@ -30,6 +30,7 @@ NAME_HINTS: dict[str, str] = {
     "codex": "codex",
     "opencode": "opencode",
     "qoder": "qoder",
+    "qoder-cn": "qoder-cn",
     "trae": "trae",
     "windsurf": "windsurf",
     "cursor": "cursor",
@@ -44,6 +45,8 @@ NAME_HINTS: dict[str, str] = {
     "dsh": "dsh",
     "workbuddy": "workbuddy",
     "codebuddy": "codebuddy",
+    "zcode": "zcode",
+    "kimi": "kimi",
     "amp": "amp",
     "crush": "crush",
     "kiro": "kiro",
@@ -52,17 +55,18 @@ NAME_HINTS: dict[str, str] = {
 }
 
 # 已实现 adapter 的客户端。其余只报告存在。
-SUPPORTED = {"claude", "codex", "dsh", "opencode", "workbuddy"}
+SUPPORTED = {
+    "claude", "codex", "dsh", "opencode", "workbuddy",
+    "qoder", "qoder-cn", "zcode", "codebuddy", "copilot", "gemini", "kimi",
+}
 
 # 已知无法在本地拿到逐次 token 的客户端及原因，用于给出准确解释。
 UNSUPPORTED_REASON = {
-    "qoder": "部分会话含 usage 字段，已由通用探测器自动纳入；其余需在 Qoder 后台查看",
     "trae": "用量在云端，本地仅缓存配置",
     "cursor": "用量在云端 Dashboard",
     "windsurf": "用量在云端 Dashboard",
-    "copilot": "本地只有会话索引，无 token 记录",
     "lingma": "本地无 token 记录",
-    "codebuddy": "本地日志未写入 usage",
+    "marvis": "本地日志未写入 usage",
 }
 
 
@@ -314,13 +318,21 @@ def known_paths() -> list[tuple[str, Path, str, str]]:
         ("codex", HOME / ".codex" / "sessions", "jsonl_dir", "sessions/日期/rollout-*.jsonl.zst"),
         ("dsh", HOME / ".dsh" / "sessions", "jsonl_dir", "sessions/<项目>/<会话>/session.v4.jsonl.zstd"),
         ("opencode", XDG_DATA / "opencode", "sqlite", "opencode.db 含 tokens/cost"),
-        ("workbuddy", HOME / ".workbuddy", "sqlite", "workbuddy.db → session_usage"),
-        ("qoder", HOME / ".qoder" / "projects", "jsonl_dir", "projects/*.jsonl（无 usage 字段）"),
-        ("gemini", HOME / ".gemini", "unknown", "Gemini CLI 数据目录"),
+        ("workbuddy", HOME / ".workbuddy", "sqlite", "projects/*.jsonl 逐次 rawUsage + workbuddy.db"),
+        ("qoder-cn", HOME / ".qoder-cn" / "projects", "jsonl_dir", "projects/<项目>/<会话>.jsonl（usage + credits）"),
+        ("qoder", HOME / ".qoder" / "projects", "jsonl_dir", "projects/<项目>/<会话>.jsonl（国际版）"),
+        ("zcode", HOME / ".zcode" / "cli" / "db" / "db.sqlite", "sqlite", "model_usage 表含 tokens/耗时/首字"),
+        ("ccswitch", HOME / ".cc-switch" / "cc-switch.db", "sqlite", "proxy_request_logs 逐请求日志"),
+        ("codebuddy", HOME / ".codebuddy", "jsonl_dir", "projects/*.jsonl 逐次 rawUsage"),
+        ("copilot", HOME / ".copilot" / "session-state", "jsonl_dir", "session-state/<会话>/events.jsonl"),
+        ("gemini", HOME / ".gemini" / "tmp", "jsonl_dir", "tmp/<项目>/chats/session-*.json"),
+        ("kimi", HOME / ".kimi-code" / "sessions", "jsonl_dir", "sessions/<ws>/<会话>/agents/*/wire.jsonl"),
     ]
     if sys.platform == "win32":
+        items.append(("codebuddy-ide", LOCALAPPDATA / "CodeBuddyExtension" / "Data", "jsonl_dir", "history/<ws>/<会话>/index.json"))
         items.append(("trae", APPDATA / "Trae", "log_dir", "仅配置与缓存"))
     elif sys.platform == "darwin":
+        items.append(("codebuddy-ide", APP_SUPPORT / "CodeBuddyExtension" / "Data", "jsonl_dir", "history/<ws>/<会话>/index.json"))
         for client, rel in (
             ("trae", "Trae"),
             ("cursor", "Cursor"),
@@ -329,6 +341,7 @@ def known_paths() -> list[tuple[str, Path, str, str]]:
         ):
             items.append((client, APP_SUPPORT / rel, "unknown", "macOS 应用数据"))
     else:
+        items.append(("codebuddy-ide", XDG_DATA / "CodeBuddyExtension" / "Data", "jsonl_dir", "history/<ws>/<会话>/index.json"))
         for client, rel in (("cursor", "Cursor"), ("windsurf", "Windsurf")):
             items.append((client, XDG_CONFIG / rel, "unknown", "Linux 配置目录"))
     return items

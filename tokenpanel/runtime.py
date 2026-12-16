@@ -38,6 +38,18 @@ SCAN: dict = {
 
 BEAT: dict = {"ts": 0.0, "seen": False}
 
+# 数据版本：每次采集新增/重算后自增，前端轮询 /api/health 发现变化即自动刷新
+DATA: dict = {"version": 1, "last_scan": 0.0, "last_added": 0}
+WATCH: dict = {
+    "enabled": False,
+    "interval": 0.0,
+    "last_check": 0.0,
+    "last_change": 0.0,
+    "last_sync": 0.0,
+    "triggers": 0,
+    "error": "",
+}
+
 # 页面在后台标签时浏览器会把定时器压到 1 分钟一次，阈值放宽到 3 分钟。
 # 可用 TP_BEAT_TIMEOUT 覆盖，便于测试。
 BEAT_TIMEOUT_SEC = float(os.environ.get("TP_BEAT_TIMEOUT", "180"))
@@ -152,6 +164,47 @@ def scan_finished(added: int = 0, error: str = "") -> None:
             current="",
             files=0,
         )
+        if not error:
+            DATA["last_scan"] = time.time()
+            DATA["last_added"] = added
+
+
+def data_updated(added: int = 0) -> None:
+    """通知前端数据已变化。"""
+    with _LOCK:
+        DATA["version"] = int(DATA.get("version", 0)) + 1
+        DATA["last_scan"] = time.time()
+        DATA["last_added"] = added
+
+
+def data_status() -> dict:
+    return {
+        "data_version": DATA["version"],
+        "last_scan": DATA["last_scan"],
+        "last_added": DATA["last_added"],
+        "watcher": dict(WATCH),
+    }
+
+
+def watch_config(enabled: bool, interval: float = 0.0) -> None:
+    with _LOCK:
+        WATCH["enabled"] = enabled
+        if interval:
+            WATCH["interval"] = interval
+
+
+def watch_checked(change_ts: float = 0.0, error: str = "") -> None:
+    with _LOCK:
+        WATCH["last_check"] = time.time()
+        if change_ts:
+            WATCH["last_change"] = change_ts
+        WATCH["error"] = error
+
+
+def watch_synced() -> None:
+    with _LOCK:
+        WATCH["last_sync"] = time.time()
+        WATCH["triggers"] = int(WATCH.get("triggers", 0)) + 1
 
 
 def beat() -> None:

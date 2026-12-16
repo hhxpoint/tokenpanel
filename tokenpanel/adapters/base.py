@@ -51,12 +51,14 @@ def iter_files(
 class ScanResult:
     events: list[tuple] = field(default_factory=list)
     credits: list[tuple] = field(default_factory=list)
+    sessions: list[tuple] = field(default_factory=list)
     files: int = 0
     errors: list[str] = field(default_factory=list)
 
     def merge(self, other: ScanResult) -> None:
         self.events.extend(other.events)
         self.credits.extend(other.credits)
+        self.sessions.extend(other.sessions)
         self.files += other.files
         self.errors.extend(other.errors)
 
@@ -119,7 +121,14 @@ class Adapter:
         reasoning: int = 0,
         cost_usd: float | None = None,
         precision: str = "exact",
+        provider: str | None = None,
+        credits: float | None = None,
+        latency_ms: int | None = None,
+        first_token_ms: int | None = None,
+        status: str = "ok",
+        source: str | None = None,
     ) -> tuple:
+        """构造一条事件行，字段顺序与 db.EVENT_COLUMNS 严格一致。"""
         return (
             client,
             session_id or "(unknown)",
@@ -135,7 +144,69 @@ class Adapter:
             cost_usd,  # 源端自带成本时直接写入，None 则由 pricing 回算
             "native" if cost_usd is not None else None,
             precision,
+            provider or None,
+            float(credits) if isinstance(credits, (int, float)) and credits > 0 else None,
+            int(latency_ms) if isinstance(latency_ms, (int, float)) and latency_ms > 0 else None,
+            int(first_token_ms) if isinstance(first_token_ms, (int, float)) and first_token_ms > 0 else None,
+            status or "ok",
+            source,
         )
+
+    @staticmethod
+    def session(
+        client: str,
+        session_id: str,
+        title: str | None = None,
+        project: str | None = None,
+        model: str | None = None,
+        first_ts: int | None = None,
+        last_ts: int | None = None,
+        source: str | None = None,
+        path: str | None = None,
+        extra_json: str | None = None,
+    ) -> tuple:
+        """构造一条会话元信息行。"""
+        return (
+            client,
+            session_id or "(unknown)",
+            (title or "").strip()[:300] or None,
+            project,
+            model,
+            int(first_ts) if first_ts else None,
+            int(last_ts) if last_ts else None,
+            source,
+            path,
+            extra_json,
+        )
+
+
+def clean_title(text: str | None, limit: int = 120) -> str | None:
+    """把一段消息正文压成单行标题。"""
+    if not text:
+        return None
+    for line in str(text).splitlines():
+        s = " ".join(line.split())
+        if s and not s.startswith(("<", "```")):
+            return s[:limit]
+    return None
+
+
+def text_of_content(content: Any) -> str:
+    """从各种消息 content 结构里提取纯文本。"""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict):
+                if block.get("type") in ("text", "input_text", "output_text") and block.get("text"):
+                    parts.append(str(block["text"]))
+                elif block.get("type") == "tool_result" and isinstance(block.get("content"), str):
+                    parts.append(block["content"])
+        return "\n".join(parts)
+    return ""
 
 
 def parse_iso_ms(value: str) -> int | None:

@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
@@ -17,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
 import webbrowser
 from pathlib import Path
 
@@ -80,6 +82,27 @@ def _port_open(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.4)
         return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _is_tokenpanel(port: int) -> bool:
+    """端口上跑的是不是 TokenPanel（而不是恰好占用同端口的其他本地服务）。"""
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/version")
+        with urllib.request.urlopen(req, timeout=1.2) as resp:
+            data = json.loads(resp.read(65536).decode("utf-8", "replace"))
+        return isinstance(data, dict) and "version" in data and "frozen" in data
+    except Exception:
+        return False
+
+
+def _resolve_port(preferred: int) -> int:
+    """优先复用已有 TokenPanel 实例；端口被其他程序占用时自动顺延到空闲端口。"""
+    for candidate in range(preferred, preferred + 40):
+        if not _port_open(candidate):
+            return candidate
+        if _is_tokenpanel(candidate):
+            return candidate
+    return preferred
 
 
 def _wait_port(port: int, timeout: float = 12.0) -> bool:
@@ -173,10 +196,17 @@ def run(port: int = 8765, rescan: bool = True) -> None:
         )
         sys.exit(2)
 
+    env_port = os.environ.get("TP_PORT", "").strip()
+    if env_port.isdigit():
+        port = int(env_port)
+    preferred = port
+    port = _resolve_port(port)
     url = f"http://127.0.0.1:{port}"
+    if port != preferred:
+        log.info("端口 %s 被其他程序占用，改用 %s", preferred, port)
 
-    if _port_open(port):
-        # 已有实例在跑：打开窗口即可，本进程不必常驻
+    if _port_open(port) and _is_tokenpanel(port):
+        # 已有 TokenPanel 在跑：打开窗口即可，本进程不必常驻
         log.info("端口 %s 已有实例，直接开窗口", port)
         if not open_window(url):
             webbrowser.open(url)
@@ -202,8 +232,11 @@ def run(port: int = 8765, rescan: bool = True) -> None:
     if rescan:
         runtime.scan_started()
 
+    # 自动化 / 无桌面环境可用 TP_NO_WINDOW=1 只起服务，不弹窗口
+    no_window = os.environ.get("TP_NO_WINDOW", "").strip().lower() in ("1", "true", "yes")
+
     # 先开窗口（页面显示骨架屏），扫描放到后台，避免用户干等
-    if not open_window(url):
+    if not no_window and not open_window(url):
         log.warning("未能以 app 模式打开窗口，改用默认浏览器")
         print(f"未找到可用的 Edge/Chrome，改用默认浏览器：{url}")
         opened = False
@@ -221,4 +254,15 @@ def run(port: int = 8765, rescan: bool = True) -> None:
     if rescan:
         threading.Thread(target=_background_scan, daemon=True).start()
 
+    # 实时同步：后台轮询本地数据源指纹，有变化自动增量重扫
+    try:
+        from . import watcher
+
+        watcher.start()
+    except Exception as exc:
+        logsetup.capture(exc, "desktop.watcher")
+
+    if no_window:
+        while True:
+            time.sleep(2)
     _watch_for_close()

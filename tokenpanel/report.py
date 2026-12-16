@@ -7,7 +7,7 @@ import sys
 import time
 from datetime import datetime
 
-from . import config, db, ingest, logsetup, pricing
+from . import config, db, ingest, logsetup, pricing, registry
 
 DISPLAY = {
     "claude": "Claude Code",
@@ -15,10 +15,15 @@ DISPLAY = {
     "dsh": "dsh",
     "opencode": "OpenCode",
     "workbuddy": "WorkBuddy",
+    "qoder-cn": "Qoder CN",
     "qoder": "Qoder",
-    "trae": "Trae",
-    "copilot": "Copilot",
+    "zcode": "ZCode",
     "codebuddy": "CodeBuddy",
+    "codebuddy-ide": "CodeBuddy IDE",
+    "copilot": "Copilot CLI",
+    "gemini": "Gemini CLI",
+    "kimi": "Kimi Code",
+    "trae": "Trae",
     "marvis": "Marvis",
 }
 
@@ -29,7 +34,7 @@ def display_name(client: str) -> str:
         return DISPLAY[client]
     if client.startswith("generic:"):
         return "通用·" + client[8:]
-    return client
+    return registry.label_of(client)
 
 
 def human(n: float | int | None) -> str:
@@ -204,6 +209,12 @@ def cmd_serve(args: argparse.Namespace) -> None:
     url = f"http://127.0.0.1:{args.port}"
     if args.open:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    try:
+        from . import watcher
+
+        watcher.start()
+    except Exception as exc:
+        logsetup.capture(exc, "serve.watcher")
 
     try:
         import uvicorn
