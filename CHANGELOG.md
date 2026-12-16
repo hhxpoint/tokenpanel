@@ -2,6 +2,36 @@
 
 遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## v1.1.0 — 2026-12-16
+
+Qoder Credits 正式接入官方计费口径：积分不再只是独立数字，而是按官方公开定价折算为真实成本，并可在设置中切换方案或自定义单价。
+
+### 新增
+
+- **Qoder 积分官方计价**：`pricing.json` 新增 `credits` 配置段（Qoder CN + Qoder 国际版分开配置），所有价格与说明均来自官方文档并在界面给出链接
+  - Qoder CN（默认按官方个人资源包）：**40 元 / 1,000 Credits（¥0.04/积分）**；可切换 Pro **59 元/2,000**、Pro+ **169 元/6,000**、Ultra **559 元/20,000**、Teams **99 元/3,000**，或自定义每积分单价
+  - Qoder 国际版（默认按官方个人资源包）：**20 美元 / 1,500 Credits**；可切换 Lite 10 美元/1,000、Pro 20 美元/2,000、Pro+ 60 美元/6,000、Ultra 200 美元/20,000
+  - 来源：[Qoder CN 计费说明（阿里云帮助中心）](https://help.aliyun.com/zh/lingma/billing-description)、[Qoder CN Credits 文档](https://docs.qoder.cn/product-overview/credits)、[Qoder Pricing 官方文档](https://docs.qoder.com/zh/account/pricing)（2026-12-16 核对）
+- **成本落入数据库**：`pricing.recalc` 对 Qoder/Qoder CN 的积分记录按当前口径写入 `cost_usd`（`cost_src='credit'`，统一以 USD 存储、按汇率折算展示）；切换方案后立即重算全部历史记录，无需重扫
+- **设置页「Qoder 积分计价（官方口径）」**：展示当前口径与单位价格、全部官方方案按钮（含折合每积分单价）、自定义单价输入、官方来源链接与说明
+- **新 API**：`GET /api/credits-pricing`、`POST /api/credits-plan?client=&plan=&custom=`
+- **界面联动**：概览 Qoder 横幅新增「折合成本」；用量统计总成本计入积分折算、顶部展示「积分 ≈ 成本」、热力图与趋势在无 token 记录时自动切到成本/积分口径并支持「积分」维度；请求日志/模型/供应商/会话/会话详情/客户端卡片同时显示成本与积分
+- **智能降级展示**：筛选到仅有 Credits 的 Qoder 时，热力图、堆叠趋势、客户端占比自动回退到成本口径并给出说明，不再显示空图表；热力图统计（活跃天数/日均/峰值）按当前生效口径重新计算
+- **深链**：支持 `#usage?client=qoder-cn` 这类带筛选参数的地址
+
+### 兼容与迁移
+
+- 旧版 `pricing.json` 启动时自动补齐 `credits` 官方口径段，保留用户已有模型价格与已选方案
+- 旧数据库无需迁移；首次启动的增量扫描/重算会把历史 Qoder 积分记录折算为成本并刷新界面
+- 价格表未覆盖的模型告警不再把「仅用积分计费」的 Qoder 模型列为未定价
+
+### 测试
+
+- 新增 6 项 credit 计价单元测试与 1 项 API 端点测试：总计 **181 项** pytest 全部通过，覆盖率 72.66%；`ruff`、`mypy`、74 项 `selftest` 全绿
+- 用本机真实数据验证：Qoder CN 6,533 次请求 / 4,518.06 积分 → 按默认 ¥0.04/积分折算 **¥180.72**，请求日志单条同时展示成本与积分
+
+---
+
 ## v1.0.0 — 2026-12-16
 
 一次面向「CC Switch 级完整体验」的深度重构：从单页用量面板升级为多页面本地 Agent 工作台，客户端覆盖从 6 路扩到 13 路，新增会话回放、Skills / MCP / 插件 / 提示词盘点与实时同步。详细调研与验证记录见 [DEVLOG.md](DEVLOG.md)。

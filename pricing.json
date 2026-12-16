@@ -1606,5 +1606,121 @@
     "deepseek-flash": "官网 2026-11-23：峰时 $0.30/$1.20，缓存 $0.006；非峰时半价",
     "deepseek-v4-pro": "官网 2026-11-23：峰时 $1.32/$3.96，缓存 $0.044；非峰时半价",
     "(bulk)": "2026-12-16 从 CC Switch 内置定价表补充 251 个型号（含 Claude Opus 5.5、GLM-5.4、DeepSeek V4.1 Flash 等）；已有条目保持不变，如与账单有差异请按实际渠道调整。"
+  },
+  "credits": {
+    "_updated": "2026-12-16",
+    "_note": "积分换算依据官方公开定价。默认按「官方个人资源包」单价折算（可直接购买、按固定步长补充）；可在设置中切换为各订阅方案的有效单价或自定义。活动加赠/首购折扣不计入基准价。Qoder CN 与 Qoder（国际版）Credits 不等价、不可互通，分开配置。",
+    "qoder-cn": {
+      "label": "Qoder CN",
+      "currency": "CNY",
+      "plan": "addon_1000",
+      "custom_price": null,
+      "sources": [
+        {
+          "name": "Qoder CN 计费说明（阿里云帮助中心）",
+          "url": "https://help.aliyun.com/zh/lingma/billing-description"
+        },
+        {
+          "name": "Qoder CN Credits 官方文档",
+          "url": "https://docs.qoder.cn/product-overview/credits"
+        }
+      ],
+      "plans": {
+        "addon_1000": {
+          "name": "个人资源包（官方）",
+          "credits": 1000,
+          "price": 40,
+          "validity": "自购买日起 1 个月",
+          "note": "40 元 / 1,000 Credits，1,000 步长；订阅用户可随时增购",
+          "source": "https://help.aliyun.com/zh/lingma/billing-description"
+        },
+        "pro": {
+          "name": "Pro 个人专业版",
+          "credits": 2000,
+          "price": 59,
+          "validity": "每月",
+          "note": "59 元/月，含 2,000 Credits/月（年付 637.20 元）",
+          "source": "https://help.aliyun.com/zh/lingma/billing-description"
+        },
+        "pro_plus": {
+          "name": "Pro+ 个人高级版",
+          "credits": 6000,
+          "price": 169,
+          "validity": "每月",
+          "note": "169 元/月，含 6,000 Credits/月（年付 1,825.20 元）",
+          "source": "https://help.aliyun.com/zh/lingma/billing-description"
+        },
+        "ultra": {
+          "name": "Ultra 个人旗舰版",
+          "credits": 20000,
+          "price": 559,
+          "validity": "每月",
+          "note": "559 元/月，含 20,000 Credits/月（年付 6,037.20 元）",
+          "source": "https://help.aliyun.com/zh/lingma/billing-description"
+        },
+        "teams": {
+          "name": "Teams 团队版",
+          "credits": 3000,
+          "price": 99,
+          "validity": "每席位每月",
+          "note": "99 元/席位·月，含 3,000 Credits/席位·月",
+          "source": "https://help.aliyun.com/zh/lingma/billing-description"
+        }
+      }
+    },
+    "qoder": {
+      "label": "Qoder（国际版）",
+      "currency": "USD",
+      "plan": "addon_1500",
+      "custom_price": null,
+      "sources": [
+        {
+          "name": "Qoder Pricing 官方文档",
+          "url": "https://docs.qoder.com/zh/account/pricing"
+        }
+      ],
+      "plans": {
+        "addon_1500": {
+          "name": "个人资源包（官方）",
+          "credits": 1500,
+          "price": 20,
+          "validity": "自购买日起 1 个月",
+          "note": "20 美元 / 1,500 Credits，1,500 步长",
+          "source": "https://docs.qoder.com/zh/account/pricing"
+        },
+        "lite": {
+          "name": "Lite",
+          "credits": 1000,
+          "price": 10,
+          "validity": "每月",
+          "note": "10 美元/月，含 1,000 Credits/月",
+          "source": "https://docs.qoder.com/zh/account/pricing"
+        },
+        "pro": {
+          "name": "Pro",
+          "credits": 2000,
+          "price": 20,
+          "validity": "每月",
+          "note": "20 美元/月，含 2,000 Credits/月",
+          "source": "https://docs.qoder.com/zh/account/pricing"
+        },
+        "pro_plus": {
+          "name": "Pro+",
+          "credits": 6000,
+          "price": 60,
+          "validity": "每月",
+          "note": "60 美元/月，含 6,000 Credits/月",
+          "source": "https://docs.qoder.com/zh/account/pricing"
+        },
+        "ultra": {
+          "name": "Ultra",
+          "credits": 20000,
+          "price": 200,
+          "validity": "每月",
+          "note": "200 美元/月，含 20,000 Credits/月",
+          "source": "https://docs.qoder.com/zh/account/pricing"
+        }
+      }
+    }
   }
 }

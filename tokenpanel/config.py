@@ -236,6 +236,50 @@ def _merge_pricing(bundled: Path, user: Path) -> None:
             sources[name] = note
             changed = True
 
+    # 积分换算配置：补齐老版本 pricing.json 缺失的官方口径，但不覆盖用户已选方案
+    base_credits = base.get("credits")
+    if isinstance(base_credits, dict):
+        cur_credits = current.get("credits")
+        if not isinstance(cur_credits, dict):
+            current["credits"] = base_credits
+            changed = True
+        else:
+            for key, val in base_credits.items():
+                if key.startswith("_"):
+                    if key not in cur_credits:
+                        cur_credits[key] = val
+                        changed = True
+                    continue
+                if not isinstance(val, dict):
+                    continue
+                if not isinstance(cur_credits.get(key), dict):
+                    cur_credits[key] = val
+                    changed = True
+                    continue
+                target = cur_credits[key]
+                for pname, plan in (val.get("plans") or {}).items():
+                    target.setdefault("plans", {})
+                    if isinstance(target["plans"], dict) and pname not in target["plans"]:
+                        target["plans"][pname] = plan
+                        changed = True
+                for pname, plan in (val.get("plans") or {}).items():
+                    # 计划说明与来源随版本更新（保留用户的价格修改不动）
+                    if isinstance(target.get("plans"), dict) and isinstance(target["plans"].get(pname), dict):
+                        for meta_key in ("source", "validity", "note"):
+                            if meta_key in plan and meta_key not in target["plans"][pname]:
+                                target["plans"][pname][meta_key] = plan[meta_key]
+                                changed = True
+                for meta_key in ("label", "currency", "sources"):
+                    if meta_key not in target and meta_key in val:
+                        target[meta_key] = val[meta_key]
+                        changed = True
+                if "plan" not in target and "plan" in val:
+                    target["plan"] = val["plan"]
+                    changed = True
+                if "custom_price" not in target:
+                    target["custom_price"] = val.get("custom_price")
+                    changed = True
+
     if changed:
         try:
             user.write_text(

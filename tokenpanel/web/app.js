@@ -114,6 +114,7 @@ function fmt(n) {
   return (n / 1e12).toFixed(2) + "万亿";
 }
 function fmtFull(n) { return Number(n || 0).toLocaleString("en-US"); }
+function fmtCredits(n) { return Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 2 }); }
 function fxRate() { const r = Number(state.fx && state.fx.usd_cny); return r > 0 ? r : 7.0; }
 function toCur(usd) { return state.currency === "CNY" ? Number(usd || 0) * fxRate() : Number(usd || 0); }
 function curSym() { return state.currency === "CNY" ? "¥" : "$"; }
@@ -319,9 +320,11 @@ function heatmapHtml(data, metric) {
   }
   // current streak ending at last day (allow today empty if yesterday active? simple: from end)
   for (let i = n - 1; i >= 0; i--) { if (values[i] > 0) cur++; else break; }
-  const activeDays = data.active || 0;
-  const avg = activeDays ? data.total / activeDays : 0;
-  const peak = data.peak || 0;
+  const numValues = values.map(v => Number(v || 0));
+  const activeDays = numValues.filter(v => v > 0).length;
+  const sumVal = numValues.reduce((a, b) => a + b, 0);
+  const avg = activeDays ? sumVal / activeDays : 0;
+  const peak = numValues.length ? Math.max.apply(null, numValues) : 0;
   const fmtVal = v => (metric === "cost" ? fmtMoney(v) : metric === "credits" ? Number(v).toLocaleString("en-US", { maximumFractionDigits: 1 }) + " 积分" : fmt(v));
   const totalLine = metric === "cost"
     ? `${fmtMoney(data.cost_total)} <span class="muted">· ${fmt(data.total)} Tokens</span>`
@@ -418,8 +421,9 @@ function stackedChartHtml(days, series, metric, hidden) {
       acc += v;
       parts.push({ c, v });
     }
-    const tip = `<b>${days[i]}</b><div class="t-row"><span>合计</span><b>${metric === "cost" ? fmtMoney(totals[i]) : fmt(totals[i])}${metric === "tokens" ? " tokens" : metric === "calls" ? " 次请求" : ""}</b></div>`
-      + parts.sort((a, b) => b.v - a.v).slice(0, 5).map(p => `<div class="t-row"><span><i class="t-dot" style="background:${clientMeta(p.c).color}"></i>${esc(clientMeta(p.c).short || clientMeta(p.c).label)}</span><span>${metric === "cost" ? fmtMoney(p.v) : fmt(p.v)}</span></div>`).join("");
+    const unitTxt = metric === "tokens" ? " tokens" : metric === "calls" ? " 次请求" : metric === "credits" ? " 积分" : "";
+    const tip = `<b>${days[i]}</b><div class="t-row"><span>合计</span><b>${metric === "cost" ? fmtMoney(totals[i]) : (metric === "credits" ? fmtCredits(totals[i]) : fmt(totals[i]))}${unitTxt}</b></div>`
+      + parts.sort((a, b) => b.v - a.v).slice(0, 5).map(p => `<div class="t-row"><span><i class="t-dot" style="background:${clientMeta(p.c).color}"></i>${esc(clientMeta(p.c).short || clientMeta(p.c).label)}</span><span>${metric === "cost" ? fmtMoney(p.v) : (metric === "credits" ? fmtCredits(p.v) : fmt(p.v))}</span></div>`).join("");
     hits += `<rect class="chart-hit" x="${(padL + bw * i).toFixed(2)}" y="${padT}" width="${bw.toFixed(2)}" height="${plotH}" data-tip="${esc(tip)}"/>`;
     if (i % labelEvery === 0 || i === n - 1) {
       const d = new Date(days[i] + "T00:00:00");
@@ -430,7 +434,7 @@ function stackedChartHtml(days, series, metric, hidden) {
   const legend = allClients.filter(c => totalsByClient.find(x => x.c === c).sum > 0).map(c => {
     const m = clientMeta(c);
     const off = hidden.has(c);
-    return `<button class="legend-item ${off ? "off" : ""}" data-act="legend-toggle" data-client="${esc(c)}"><i style="background:${esc(m.color)}"></i>${esc(m.label)} <b>${metric === "cost" ? fmtMoney(totalsByClient.find(x => x.c === c).sum) : fmt(totalsByClient.find(x => x.c === c).sum)}</b></button>`;
+    return `<button class="legend-item ${off ? "off" : ""}" data-act="legend-toggle" data-client="${esc(c)}"><i style="background:${esc(m.color)}"></i>${esc(m.label)} <b>${metric === "cost" ? fmtMoney(totalsByClient.find(x => x.c === c).sum) : (metric === "credits" ? fmtCredits(totalsByClient.find(x => x.c === c).sum) + " 积分" : fmt(totalsByClient.find(x => x.c === c).sum))}</b></button>`;
   }).join("");
   return `<div class="chart-wrap">${svg}</div><div class="chart-legend">${legend}</div>`;
 }
@@ -447,14 +451,14 @@ function donutHtml(rows, metric) {
     circles += `<circle cx="70" cy="70" r="${R}" fill="none" stroke="${esc(r.color)}" stroke-width="16" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-offset * C).toFixed(2)}" transform="rotate(-90 70 70)"/>`;
     offset += frac;
   }
-  const centerVal = metric === "cost" ? fmtMetricShort(total, "cost") : fmt(total);
-  const legend = list.slice(0, 7).map(r => `<div class="donut-item"><i style="background:${esc(r.color)}"></i><span class="name">${esc(r.label)}</span><span class="val">${metric === "cost" ? fmtMoney(r.value) : fmt(r.value)}</span><span class="pct">${(r.value / total * 100).toFixed(1)}%</span></div>`).join("");
+  const centerVal = metric === "cost" ? fmtMetricShort(total, "cost") : (metric === "credits" ? fmtCredits(total) : fmt(total));
+  const legend = list.slice(0, 7).map(r => `<div class="donut-item"><i style="background:${esc(r.color)}"></i><span class="name">${esc(r.label)}</span><span class="val">${metric === "cost" ? fmtMoney(r.value) : (metric === "credits" ? fmtCredits(r.value) : fmt(r.value))}</span><span class="pct">${(r.value / total * 100).toFixed(1)}%</span></div>`).join("");
   return `<div class="donut-wrap">
     <svg class="donut-svg" width="140" height="140" viewBox="0 0 140 140">
       <circle cx="70" cy="70" r="${R}" fill="none" stroke="var(--surface-3)" stroke-width="16"/>
       ${circles}
       <text x="70" y="67" text-anchor="middle" class="donut-center-num">${esc(centerVal)}</text>
-      <text x="70" y="84" text-anchor="middle" class="donut-center-label">${metric === "cost" ? "总成本" : "总 Tokens"}</text>
+      <text x="70" y="84" text-anchor="middle" class="donut-center-label">${metric === "cost" ? "总成本" : (metric === "credits" ? "总积分" : "总 Tokens")}</text>
     </svg>
     <div class="donut-legend">${legend}</div>
   </div>`;
@@ -641,9 +645,20 @@ async function pollHealthOnce() {
   } catch (_e) { /* ignore */ }
 }
 
+function qoderCreditNote(client) {
+  const items = (state.creditPricing && state.creditPricing.items) || [];
+  const want = client || "qoder-cn";
+  const it = items.find(x => x.client === want) || items.find(x => x.client === "qoder-cn");
+  if (!it) return "按官方积分单价折算成本";
+  const sym = it.symbol || "¥";
+  const unit = it.unit_price != null ? Number(it.unit_price).toFixed(it.currency === "CNY" ? 4 : 5).replace(/0+$/, "").replace(/\.$/, "") : "—";
+  return `${esc(it.label)} 官方「${esc(it.plan_name || "资源包")}」${esc(sym)}${unit}/积分（可在设置中切换计价口径）`;
+}
+
 /* ---------------- Overview view ---------------- */
 async function overviewView(my) {
   if (!state.fx) state.fx = await getJSON("/api/fx").catch(() => null);
+  if (!state.creditPricing) state.creditPricing = await getJSON("/api/credits-pricing").catch(() => null);
   const d = state.days, c = state.client;
   const [ov, trend, heat, models, sessions, projects] = await Promise.all([
     getJSON(`/api/overview?days=${d}&client=${encodeURIComponent(c)}`),
@@ -672,15 +687,16 @@ async function overviewView(my) {
     calls: delta(ov.calls, prev.calls),
   };
 
-  // client share rows
+  // 无 token 记录但有成本/积分（如 Qoder Credits 计费）时自动回退口径
+  const effTrend = (state.trendMetric === "tokens" && !ov.tokens && (ov.cost || 0) > 0) ? "cost"
+    : (state.trendMetric === "tokens" && !ov.tokens && !ov.cost && (ov.credits || 0) > 0 ? "credits" : state.trendMetric);
+  const fallbackNote = effTrend !== state.trendMetric ? " · 该筛选下无 Token 记录，已按" + (effTrend === "cost" ? "成本" : "积分") + "展示" : "";
   const shareRows = (ov.by_client || []).map(b => ({
     label: b.label || clientMeta(b.client).label, color: b.color || clientMeta(b.client).color,
-    value: state.trendMetric === "cost" ? Number(b.cost || 0) : Number(b.tokens || 0) + (b.client && b.client.startsWith("qoder") ? 0 : 0),
+    value: effTrend === "cost" ? Number(b.cost || 0) : (effTrend === "credits" ? Number(b.credits || 0) : Number(b.tokens || 0)),
     client: b.client, calls: b.calls, tokens: b.tokens, cost: b.cost, credits: b.credits,
   }));
-  const shareHtml = state.trendMetric === "cost"
-    ? donutHtml(shareRows, "cost")
-    : donutHtml(shareRows, "tokens");
+  const shareHtml = donutHtml(shareRows, effTrend);
 
   // top models & projects
   const modelItems = (models || []).slice(0, 8).map(m => {
@@ -692,9 +708,13 @@ async function overviewView(my) {
       sub: creditsOnly ? `${Number(m.credits).toLocaleString("en-US", { maximumFractionDigits: 1 })} 积分` : (m.cost ? fmtMoney(m.cost) : ""),
     };
   });
-  const projectItems = (projects || []).slice(0, 8).map(p => ({
+  const projList = (projects || []).slice(0, 8);
+  const projCreditMode = projList.length > 0 && projList.every(p => !p.tokens);
+  const projectItems = projList.map(p => ({
     label: (p.project || "(未知)"), color: p.color || clientMeta(p.client).color,
-    value: p.tokens, valueHtml: fmt(p.tokens) + " tokens", sub: (p.cost ? fmtMoney(p.cost) : "") + (p.credits ? ` · ${Number(p.credits).toFixed(1)} 积分` : ""),
+    value: projCreditMode ? Number(p.credits || p.cost || 0) : Number(p.tokens || 0),
+    valueHtml: projCreditMode ? (p.credits ? fmtCredits(p.credits) + " 积分" : fmtMoney(p.cost)) : fmt(p.tokens) + " tokens",
+    sub: projCreditMode ? fmtMoney(p.cost) : ((p.cost ? fmtMoney(p.cost) : "") + (p.credits ? ` · ${fmtCredits(p.credits)} 积分` : "")),
   }));
   const recentSessions = (sessions || []).map(sessRowHtml).join("");
   const q = ov.qoder || {};
@@ -705,7 +725,7 @@ async function overviewView(my) {
         <div class="hero-label"><span class="ico" data-ico="calendar"></span>${esc(rangeLabel())} · ${c ? esc(clientMeta(c).label) : "全部客户端"} · 货币 ${state.currency}</div>
         <div class="hero-main">
           <div class="hero-val"><small>${curSym()}</small>${esc(costVal)}</div>
-          <div class="hero-tokens">${fmt(ov.tokens)} tokens</div>
+          <div class="hero-tokens">${ov.tokens ? fmt(ov.tokens) + " tokens" : (ov.credits ? fmtCredits(ov.credits) + " 积分" : "0 tokens")}</div>
           ${dl.cost}
         </div>
         <div class="hero-sub">
@@ -747,7 +767,7 @@ async function overviewView(my) {
         <div class="kpi-top"><span class="ico" data-ico="gauge"></span>缓存命中率</div>
         <div class="kpi-val">${fmtPct(ov.cache_hit)}</div>
         <div class="kpi-sub">缓存读 <b>${fmt(ov.cache_read)}</b> / 总输入 <b>${fmt((ov.input || 0) + (ov.cache_read || 0) + (ov.cache_write || 0))}</b></div>
-        <div class="kpi-foot"><span class="pill ok">节省 ${fmt(ov.cache_read)} 输入重算</span></div>
+        <div class="kpi-foot">${ov.cache_read ? `<span class="pill ok">节省 ${fmt(ov.cache_read)} 输入重算</span>` : (ov.credits ? `<span class="pill purple">积分 ${fmtCredits(ov.credits)} · 已折算成本</span>` : "")}</div>
       </div>
     </div>
 
@@ -755,24 +775,25 @@ async function overviewView(my) {
       <div class="qmark">Q</div>
       <div class="qmain">
         <div class="qtitle">Qoder 积分用量 <span class="pill purple">CC Switch 未覆盖</span></div>
-        <div class="qsub">Qoder 订阅使用积分计费，token 字段不落盘；面板已直接解析本地会话，按次记录积分与模型明细。</div>
+        <div class="qsub">Qoder 订阅以积分计费，token 字段不落盘；已按官方口径折算成本（${qoderCreditNote()}）。</div>
       </div>
       <div class="qnums">
-        <div class="qnum"><div class="k">本期积分</div><div class="v">${Number(q.credits || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}<small>credits</small></div></div>
+        <div class="qnum"><div class="k">本期积分</div><div class="v">${fmtCredits(q.credits || 0)}<small>credits</small></div></div>
+        <div class="qnum"><div class="k">折合成本</div><div class="v" style="color:var(--accent-2)">${fmtMoney(q.cost || 0)}</div></div>
         <div class="qnum"><div class="k">请求次数</div><div class="v">${fmtFull(q.calls)}</div></div>
-        ${(q.editions || []).map(e => `<div class="qnum"><div class="k">${esc(e.label)}</div><div class="v">${Number(e.credits || 0).toLocaleString("en-US", { maximumFractionDigits: 1 })}<small>积分</small></div></div>`).join("")}
+        ${(q.editions || []).map(e => `<div class="qnum"><div class="k">${esc(e.label)}</div><div class="v">${fmtCredits(e.credits || 0)}<small>积分</small></div></div>`).join("")}
       </div>
     </div>` : ""}
 
     <div class="grid g-split">
       <div class="card">
         <div class="card-head">
-          <div><div class="card-title">每日用量趋势</div><div class="card-sub">按客户端堆叠 · 悬停查看当天明细</div></div>
+          <div><div class="card-title">每日用量趋势</div><div class="card-sub">按客户端堆叠 · 悬停查看当天明细${esc(fallbackNote)}</div></div>
           <div class="card-actions">
-            <div class="seg"><button class="${state.trendMetric === "tokens" ? "on" : ""}" data-act="trend-metric" data-m="tokens">Tokens</button><button class="${state.trendMetric === "cost" ? "on" : ""}" data-act="trend-metric" data-m="cost">成本</button></div>
+            <div class="seg"><button class="${effTrend === "tokens" ? "on" : ""}" data-act="trend-metric" data-m="tokens">Tokens</button><button class="${effTrend === "cost" ? "on" : ""}" data-act="trend-metric" data-m="cost">成本</button><button class="${effTrend === "credits" ? "on" : ""}" data-act="trend-metric" data-m="credits">积分</button></div>
           </div>
         </div>
-        ${stackedChartHtml(trend.days, trend.series, state.trendMetric, state.legendHidden)}
+        ${stackedChartHtml(trend.days, trend.series, effTrend, state.legendHidden)}
       </div>
       <div class="card">
         <div class="card-head">
@@ -817,7 +838,10 @@ function sessRowHtml(s) {
   const m = clientMeta(s.client);
   const title = s.title || s.session_id;
   const timeTxt = s.start_ts ? `${fmtDateTime(s.start_ts)}${s.end_ts && s.end_ts !== s.start_ts ? " → " + fmtDateTime(s.end_ts) : ""}` : "";
-  const isQoder = String(s.client).startsWith("qoder");
+  const hasCost = s.cost !== null && s.cost !== undefined && Number(s.cost) > 0;
+  const hasCred = s.credits !== null && s.credits !== undefined && Number(s.credits) > 0;
+  const mainMoney = hasCost ? fmtMoney(s.cost) : (hasCred ? fmtCredits(s.credits) + " 分" : "—");
+  const moneyLabel = hasCost && hasCred ? `成本 · ${fmtCredits(s.credits)} 积分` : (hasCost ? "成本" : "积分");
   return `<div class="sess-row" data-act="open-session" data-client="${esc(s.client)}" data-sid="${esc(s.session_id)}">
     <div style="min-width:0">
       <div class="sess-title" title="${esc(title)}">${esc(title)}</div>
@@ -831,7 +855,7 @@ function sessRowHtml(s) {
     <div class="sess-nums">
       <div class="col"><b>${fmt(s.tokens || 0)}</b><span>Tokens</span></div>
       <div class="col"><b>${fmtFull(s.calls || 0)}</b><span>请求</span></div>
-      <div class="col"><b>${isQoder || !s.cost ? (s.credits ? Number(s.credits).toLocaleString("en-US", { maximumFractionDigits: 1 }) + " 分" : fmtMoney(s.cost)) : fmtMoney(s.cost)}</b><span>${isQoder && !s.cost ? "积分" : "成本"}</span></div>
+      <div class="col"><b>${mainMoney}</b><span>${moneyLabel}</span></div>
     </div>
   </div>`;
 }
@@ -839,6 +863,7 @@ function sessRowHtml(s) {
 /* ---------------- Usage view ---------------- */
 async function usageView(my) {
   if (!state.fx) state.fx = await getJSON("/api/fx").catch(() => null);
+  if (!state.creditPricing) state.creditPricing = await getJSON("/api/credits-pricing").catch(() => null);
   const d = state.days, c = state.client;
   const u = state.usage;
   const dimSort = u.dimSort[u.tab] || ["tokens", "desc"];
@@ -858,6 +883,11 @@ async function usageView(my) {
   const [ov, heat, trend, reqs, models, providers] = await Promise.all(jobs);
   if (my !== renderSeq) return "";
 
+  const effHeat = (state.heatMetric === "tokens" && !heat.total && (heat.cost_total || 0) > 0) ? "cost" : state.heatMetric;
+  const heatFallback = effHeat !== state.heatMetric;
+  const effTrend = (state.trendMetric === "tokens" && !ov.tokens && (ov.cost || 0) > 0) ? "cost"
+    : (state.trendMetric === "tokens" && !ov.tokens && !ov.cost && (ov.credits || 0) > 0 ? "credits" : state.trendMetric);
+  const trendFallback = effTrend !== state.trendMetric;
   const prev = ov.prev || {};
   const ratio = (cur, p) => {
     if (p === null || p === undefined) return "";
@@ -920,7 +950,7 @@ async function usageView(my) {
             <td><div class="cell-model" title="${esc(r.model || "(未知)")}">${esc(r.model || "(未知)")}</div>${r.project ? `<div class="sub">${esc(r.project)}</div>` : ""}</td>
             <td class="nowrap">${esc(r.provider || "—")}</td>
             <td class="num"><b>${fmt(r.tokens)}</b><div class="sub">${sub}</div></td>
-            <td class="num">${r.credits ? `<span class="pill purple">${Number(r.credits).toLocaleString("en-US", { maximumFractionDigits: 2 })} 分</span>` : moneyHtml(r.cost)}</td>
+            <td class="num">${r.cost != null ? `<b>${fmtMoney(r.cost, { precise: true })}</b>${r.credits ? `<div class="sub">${fmtCredits(r.credits)} 积分</div>` : ""}` : (r.credits ? `<span class="pill purple">${fmtCredits(r.credits)} 积分</span>` : moneyHtml(r.cost))}</td>
             <td class="num"><span class="pct-bar"><span class="bar-mini"><i style="width:${hitPct}%;background:var(--green)"></i></span>${fmtPct(r.cache_hit, 0)}</span></td>
             <td class="num">${fmtSpeed(r.speed)}</td>
             <td class="num">${r.first_token_ms ? fmtMs(r.first_token_ms) : "—"}</td>
@@ -955,8 +985,8 @@ async function usageView(my) {
         <td><div class="cell-model" title="${esc(r.model)}">${esc(r.model)}</div></td>
         <td><span class="chips">${(r.clients || []).map(cid => `<span class="client-badge"><i style="background:${esc(clientMeta(cid).color)}"></i>${esc(clientMeta(cid).short || clientMeta(cid).label)}</span>`).join("")}</span></td>
         <td class="num">${fmtFull(r.calls)}</td>
-        <td class="num">${moneyHtml(r.cost)}</td>
-        <td class="num"><b>${fmt(r.tokens)}</b><div class="sub">入 ${fmt(r.input)} · 出 ${fmt(r.output)} · 缓存 ${fmt(r.cache_read)}</div></td>
+        <td class="num">${r.cost != null ? `<b>${fmtMoney(r.cost)}</b>` : moneyHtml(r.cost)}${r.credits ? `<div class="sub">${fmtCredits(r.credits)} 积分</div>` : ""}</td>
+        <td class="num"><b>${fmt(r.tokens)}</b><div class="sub">${r.tokens ? `入 ${fmt(r.input)} · 出 ${fmt(r.output)} · 缓存 ${fmt(r.cache_read)}` : "Credits 计费"}</div></td>
         <td class="num">${fmtPct(r.cache_hit)}</td>
         <td class="num">${r.success_rate != null ? fmtPct(r.success_rate, 1) : "—"}</td>
         <td class="num">${fmtSpeed(r.avg_speed)}</td>
@@ -983,7 +1013,7 @@ async function usageView(my) {
         <td><span class="chips">${(r.clients || []).map(cid => `<span class="client-badge"><i style="background:${esc(clientMeta(cid).color)}"></i>${esc(clientMeta(cid).short || clientMeta(cid).label)}</span>`).join("")}</span></td>
         <td class="num">${fmtFull(r.models || 0)}</td>
         <td class="num">${fmtFull(r.calls)}</td>
-        <td class="num">${moneyHtml(r.cost)}</td>
+        <td class="num">${r.cost != null ? `<b>${fmtMoney(r.cost)}</b>` : moneyHtml(r.cost)}${r.credits ? `<div class="sub">${fmtCredits(r.credits)} 积分</div>` : ""}</td>
         <td class="num"><b>${fmt(r.tokens)}</b></td>
         <td class="num">${fmtPct(r.cache_hit)}</td>
         <td class="num">${r.success_rate != null ? fmtPct(r.success_rate, 1) : "—"}</td>
@@ -993,12 +1023,13 @@ async function usageView(my) {
     </table></div>`;
   }
 
-  const heatTotalLabel = state.heatMetric === "cost" ? fmtMoney(heat.cost_total) : state.heatMetric === "credits" ? Number(heat.credits_total || 0).toLocaleString("en-US", { maximumFractionDigits: 1 }) + " 积分" : fmt(heat.total) + " Tokens";
+  const heatTotalLabel = effHeat === "cost" ? fmtMoney(heat.cost_total) : effHeat === "credits" ? fmtCredits(heat.credits_total || 0) + " 积分" : fmt(heat.total) + " Tokens";
 
   return `<div class="view section-gap">
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
       <div class="chips">${chips}</div>
       <div class="spacer"></div>
+      ${c && String(c).startsWith("qoder") && ov.credits ? `<span class="pill purple" title="${esc(qoderCreditNote(c))}">积分 ${fmtCredits(ov.credits)} ≈ ${fmtMoney(ov.cost)}</span>` : ""}
       <span class="muted" style="font-size:11.5px">${esc(rangeLabel())} · 1 USD = ${fxRate().toFixed(3)} CNY</span>
     </div>
 
@@ -1006,7 +1037,7 @@ async function usageView(my) {
       <div class="kpi">
         <div class="kpi-top"><span class="ico" data-ico="coin"></span>总成本</div>
         <div class="kpi-val accent">${fmtMoney(ov.cost)}</div>
-        <div class="kpi-sub">${ov.prev ? `上期 ${fmtMoney(prev.cost)}` : "所选区间累计"} · ${state.currency}</div>
+        <div class="kpi-sub">${ov.prev ? `上期 ${fmtMoney(prev.cost)}` : "所选区间累计"} · ${state.currency}${ov.credits ? " · 含 Qoder 积分折算" : ""}</div>
         <div class="kpi-foot">${ratio(ov.cost, prev.cost)}<span class="muted" style="font-size:11px">环比</span></div>
       </div>
       <div class="kpi">
@@ -1018,7 +1049,7 @@ async function usageView(my) {
       <div class="kpi">
         <div class="kpi-top"><span class="ico" data-ico="layers"></span>真实消耗 Tokens</div>
         <div class="kpi-val">${fmt(ov.tokens)}</div>
-        <div class="kpi-sub">输入 <b>${fmt(ov.input)}</b> · 输出 <b>${fmt(ov.output)}</b> · 缓存读 <b>${fmt(ov.cache_read)}</b> · 缓存写 <b>${fmt(ov.cache_write)}</b></div>
+        <div class="kpi-sub">${ov.tokens ? `输入 <b>${fmt(ov.input)}</b> · 输出 <b>${fmt(ov.output)}</b> · 缓存读 <b>${fmt(ov.cache_read)}</b> · 缓存写 <b>${fmt(ov.cache_write)}</b>` : (ov.credits ? `该客户端以 Credits 计费，无 token 记录 · 积分 <b>${fmtCredits(ov.credits)}</b>` : `输入 <b>0</b> · 输出 <b>0</b>`)}</div>
         <div class="kpi-foot">${ratio(ov.tokens, prev.tokens)}<span class="muted" style="font-size:11px">环比</span></div>
       </div>
       <div class="kpi">
@@ -1033,27 +1064,27 @@ async function usageView(my) {
       <div class="card-head">
         <div>
           <div class="card-title">用量热力图</div>
-          <div class="card-sub">最近 53 周的每日用量 · 颜色越深消耗越高 · ${esc(heatTotalLabel)}</div>
+          <div class="card-sub">最近 53 周的每日用量 · 颜色越深消耗越高 · ${esc(heatTotalLabel)}${heatFallback ? " · 该筛选下无 Token 记录，已按成本展示" : ""}</div>
         </div>
         <div class="card-actions">
           <div class="seg">
-            <button class="${state.heatMetric === "tokens" ? "on" : ""}" data-act="heat-metric" data-m="tokens">Tokens</button>
-            <button class="${state.heatMetric === "cost" ? "on" : ""}" data-act="heat-metric" data-m="cost">成本</button>
-            <button class="${state.heatMetric === "credits" ? "on" : ""}" data-act="heat-metric" data-m="credits">积分</button>
+            <button class="${effHeat === "tokens" ? "on" : ""}" data-act="heat-metric" data-m="tokens">Tokens</button>
+            <button class="${effHeat === "cost" ? "on" : ""}" data-act="heat-metric" data-m="cost">成本</button>
+            <button class="${effHeat === "credits" ? "on" : ""}" data-act="heat-metric" data-m="credits">积分</button>
           </div>
         </div>
       </div>
-      ${heatmapHtml(heat, state.heatMetric)}
+      ${heatmapHtml(heat, effHeat)}
     </div>
 
     <div class="card">
       <div class="card-head">
-        <div><div class="card-title">用量趋势</div><div class="card-sub">${esc(rangeLabel())} · 按客户端堆叠</div></div>
+        <div><div class="card-title">用量趋势</div><div class="card-sub">${esc(rangeLabel())} · 按客户端堆叠${trendFallback ? ` · 该筛选下无 Token 记录，已按${effTrend === "cost" ? "成本" : "积分"}展示` : ""}</div></div>
         <div class="card-actions">
-          <div class="seg"><button class="${state.trendMetric === "tokens" ? "on" : ""}" data-act="trend-metric" data-m="tokens">Tokens</button><button class="${state.trendMetric === "cost" ? "on" : ""}" data-act="trend-metric" data-m="cost">成本</button></div>
+          <div class="seg"><button class="${effTrend === "tokens" ? "on" : ""}" data-act="trend-metric" data-m="tokens">Tokens</button><button class="${effTrend === "cost" ? "on" : ""}" data-act="trend-metric" data-m="cost">成本</button><button class="${effTrend === "credits" ? "on" : ""}" data-act="trend-metric" data-m="credits">积分</button></div>
         </div>
       </div>
-      ${stackedChartHtml(trend.days, trend.series, state.trendMetric, state.legendHidden)}
+      ${stackedChartHtml(trend.days, trend.series, effTrend, state.legendHidden)}
     </div>
 
     <div class="card">
@@ -1135,7 +1166,7 @@ async function agentsView(my) {
       <div class="agent-stats">
         <div class="agent-stat"><div class="k">请求</div><div class="v">${fmtFull(u.calls || 0)}</div></div>
         <div class="agent-stat"><div class="k">Tokens</div><div class="v">${fmt(u.tokens || 0)}</div></div>
-        <div class="agent-stat"><div class="k">${u.credits ? "积分" : "成本"}</div><div class="v">${u.credits ? Number(u.credits).toLocaleString("en-US", { maximumFractionDigits: 1 }) : fmtMoney(u.cost || 0)}</div></div>
+        <div class="agent-stat"><div class="k">成本</div><div class="v">${fmtMoney(u.cost || 0)}</div></div>
         <div class="agent-stat"><div class="k">会话</div><div class="v">${fmtFull(n.sessions || 0)}</div></div>
       </div>
       <div class="cap-list">
@@ -1144,6 +1175,7 @@ async function agentsView(my) {
         ${n.mcp ? `<span class="cap">MCP ${n.mcp}</span>` : ""}
         ${n.plugins ? `<span class="cap">插件 ${n.plugins}</span>` : ""}
         ${n.prompts ? `<span class="cap">提示词 ${n.prompts}</span>` : ""}
+        ${u.credits ? `<span class="cap" style="background:var(--purple-soft);color:var(--purple)">积分 ${fmtCredits(u.credits)}</span>` : ""}
       </div>
       <div class="agent-foot">
         <span class="agent-path" title="${esc(c.path || "")}">${esc(c.path || "—")}</span>
@@ -1567,10 +1599,58 @@ function renderFeedsHtml(d) {
 }
 
 /* ---------------- Settings view ---------------- */
+function creditPricingHtml(cp) {
+  if (!cp || !(cp.items || []).length) return "";
+  const cards = cp.items.map(it => {
+    const sym = it.symbol || (it.currency === "CNY" ? "¥" : "$");
+    const unit = it.unit_price != null ? Number(it.unit_price).toFixed(it.currency === "CNY" ? 4 : 5).replace(/0+$/, "").replace(/\.$/, "") : "—";
+    const plans = (it.plans || []).map(pl => {
+      const u = pl.unit_price != null ? Number(pl.unit_price).toFixed(it.currency === "CNY" ? 4 : 5).replace(/0+$/, "").replace(/\.$/, "") : "—";
+      return `<button class="credit-plan ${pl.selected ? "on" : ""}" data-act="credit-plan" data-client="${esc(it.client)}" data-plan="${esc(pl.id)}" title="${esc(pl.note || "")}">
+        <b>${esc(pl.name)}</b>
+        <span>${sym}${pl.price % 1 === 0 ? pl.price : pl.price} / ${fmtFull(pl.credits)} Credits</span>
+        <em>折合 ${sym}${u} / 积分</em>
+      </button>`;
+    }).join("");
+    const customOn = it.plan === "custom";
+    const sources = (it.sources || []).map(src => `<a class="link" href="${esc(src.url)}" target="_blank" rel="noopener">${esc(src.name)} ↗</a>`).join(" · ");
+    return `<div class="credit-block">
+      <div class="credit-head">
+        <div>
+          <div class="credit-title">${esc(it.label)} <span class="pill purple">${esc(it.plan_name || "未选择")}</span></div>
+          <div class="card-sub">当前口径：${sym}${unit} / 积分${it.unit_price_cny != null && it.currency !== "CNY" ? `（≈ ¥${Number(it.unit_price_cny).toFixed(4)} / 积分）` : ""}${it.currency === "CNY" && it.unit_price_usd != null ? `（≈ $${Number(it.unit_price_usd).toFixed(5)} / 积分）` : ""} · 汇率 1 USD = ${Number(cp.fx_usd_cny || 7).toFixed(4)} CNY</div>
+        </div>
+      </div>
+      <div class="credit-plans">
+        ${plans}
+        <div class="credit-plan custom ${customOn ? "on" : ""}">
+          <b>自定义单价</b>
+          <div class="credit-custom-row">
+            <span>${sym}</span><input class="search-input" id="creditCustom-${esc(it.client)}" type="number" step="0.0001" min="0" placeholder="每积分原币价格" value="${it.custom_price != null ? esc(it.custom_price) : ""}" style="width:120px">
+            <span>/ 积分</span>
+            <button class="btn sm" data-act="credit-custom" data-client="${esc(it.client)}">应用</button>
+          </div>
+          <em>${customOn ? "当前使用自定义单价" : "按你的实际账单填写"}</em>
+        </div>
+      </div>
+      <div class="card-sub mt8">${esc(it.note || "")}<br>官方来源：${sources || "—"} · 数据整理于 ${esc(it.updated || "—")}</div>
+    </div>`;
+  }).join("");
+  return `<div class="card" style="grid-column:1/-1">
+    <div class="card-head">
+      <div><div class="card-title">Qoder 积分计价（官方口径）</div><div class="card-sub">Qoder 订阅用 Credits 计费而不是 token；这里配置 1 积分折合多少人民币 / 美元，切换后立即重算全部历史成本</div></div>
+      <div class="card-actions"><span class="pill info">官方数据</span></div>
+    </div>
+    ${cards}
+    <div class="card-sub mt12">${esc(cp.note || "")}</div>
+  </div>`;
+}
+
 async function settingsView(my) {
   const [health, ver] = await Promise.all([getJSON("/api/health"), getJSON("/api/version")]);
   if (my !== renderSeq) return "";
   if (!state.fx) state.fx = await getJSON("/api/fx").catch(() => null);
+  if (!state.creditPricing) state.creditPricing = await getJSON("/api/credits-pricing").catch(() => null);
   state.health = health;
   const w = health.watcher || {};
   const deps = health.deps || {};
@@ -1606,6 +1686,8 @@ async function settingsView(my) {
         </div>
         <div class="card-sub mt12">实时同步会盯住各客户端的会话目录与数据库 WAL 文件，检测到新写入后自动增量采集；页面也会在数据版本变化时自动刷新。</div>
       </div>
+
+      ${creditPricingHtml(state.creditPricing)}
 
       <div class="card">
         <div class="card-head"><div><div class="card-title">运行状态</div><div class="card-sub">依赖、未定价模型与采集告警</div></div></div>
@@ -1684,7 +1766,7 @@ async function openSession(client, sessionId) {
     <td class="nowrap">${fmtDateTime(r.ts, true)}</td>
     <td><div class="cell-model">${esc(r.model || "(未知)")}</div><div class="sub">${esc(r.provider || "")}</div></td>
     <td class="num">${fmt(r.tokens)}</td>
-    <td class="num">${r.credits ? Number(r.credits).toFixed(2) + " 分" : moneyHtml(r.cost)}</td>
+    <td class="num">${r.cost != null ? `<b>${fmtMoney(r.cost, { precise: true })}</b>${r.credits ? `<div class="sub">${fmtCredits(r.credits)} 积分</div>` : ""}` : (r.credits ? fmtCredits(r.credits) + " 分" : moneyHtml(r.cost))}</td>
     <td class="num">${fmtPct(r.cache_hit, 0)}</td>
     <td class="num">${r.latency_ms ? fmtMs(r.latency_ms) : "—"}</td>
     <td><span class="pill ${r.status === "ok" ? "ok" : "err"}">${r.status === "ok" ? "成功" : "异常"}</span></td>
@@ -1698,7 +1780,7 @@ async function openSession(client, sessionId) {
     <div class="stat-strip">
       <div class="stat-box"><div class="k">请求数</div><div class="v">${fmtFull(detail.calls)}</div></div>
       <div class="stat-box"><div class="k">Tokens</div><div class="v" title="${fmtFull(detail.tokens)}">${fmt(detail.tokens)}</div></div>
-      <div class="stat-box"><div class="k">${isQoder && !detail.cost ? "积分" : "成本"}</div><div class="v">${isQoder && !detail.cost ? Number(detail.credits || 0).toLocaleString("en-US", { maximumFractionDigits: 2 }) : fmtMoney(detail.cost)}</div></div>
+      <div class="stat-box"><div class="k">${detail.cost != null && Number(detail.cost) > 0 ? (detail.credits ? "成本 · 积分" : "成本") : "积分"}</div><div class="v">${detail.cost != null && Number(detail.cost) > 0 ? fmtMoney(detail.cost) : (detail.credits ? fmtCredits(detail.credits) + " 分" : fmtMoney(detail.cost))}</div></div>
       <div class="stat-box"><div class="k">缓存命中率</div><div class="v">${fmtPct(detail.cache_hit)}</div></div>
     </div>
     <div class="chips mt12">
@@ -1706,6 +1788,7 @@ async function openSession(client, sessionId) {
       ${detail.project ? `<span class="tag">${esc(detail.project)}</span>` : ""}
       ${detail.model ? `<span class="tag">${esc(detail.model)}</span>` : ""}
       <span class="muted" style="font-size:11.5px">${fmtDateTime(detail.start_ts)} → ${fmtDateTime(detail.end_ts)} · 历时 ${fmtMs((detail.end_ts || 0) - (detail.start_ts || 0))}</span>
+      ${detail.credits ? `<span class="pill purple">积分 ${fmtCredits(detail.credits)}</span>` : ""}
       ${detail.path ? `<button class="btn sm ghost" data-act="copy-path" data-path="${esc(detail.path)}">复制文件路径</button>` : ""}
     </div>
     ${(detail.models || []).length > 1 ? `<div class="card-sub mt12 mb8">按模型拆分</div><div class="chips">${detail.models.map(x => `<span class="tag">${esc(x.model)} · ${fmtFull(x.calls)} 次 · ${fmt(x.tokens)} tok</span>`).join("")}</div>` : ""}
@@ -1741,7 +1824,7 @@ function repaintSessionTab() {
       return `<div class="msg ${roleCls}"><div class="msg-head"><b>${roleLabel}</b>${x.ts ? `<span>${fmtDateTime(x.ts, true)}</span>` : ""}${x.model ? `<span class="tag">${esc(x.model)}</span>` : ""}${x.tokens ? `<span>${fmt(x.tokens)} tok</span>` : ""}</div>${x.text ? `<div class="msg-body">${esc(x.text)}${x.truncated ? "…" : ""}</div>` : ""}${(x.tools || []).length ? `<div class="msg-tools">${x.tools.map(tt => `<span class="tag">${esc(tt)}</span>`).join("")}</div>` : ""}</div>`;
     }).join("")}</div>`;
   } else {
-    wrap.innerHTML = `<div class="table-wrap"><table class="data compact"><thead><tr><th>时间</th><th>模型 / 供应商</th><th class="num">Tokens</th><th class="num">成本/积分</th><th class="num">命中</th><th class="num">耗时</th><th>状态</th></tr></thead><tbody>${(detail.events || []).map(r => `<tr><td class="nowrap">${fmtDateTime(r.ts, true)}</td><td><div class="cell-model">${esc(r.model || "(未知)")}</div><div class="sub">${esc(r.provider || "")}</div></td><td class="num">${fmt(r.tokens)}</td><td class="num">${r.credits ? Number(r.credits).toFixed(2) + " 分" : moneyHtml(r.cost)}</td><td class="num">${fmtPct(r.cache_hit, 0)}</td><td class="num">${r.latency_ms ? fmtMs(r.latency_ms) : "—"}</td><td><span class="pill ${r.status === "ok" ? "ok" : "err"}">${r.status === "ok" ? "成功" : "异常"}</span></td></tr>`).join("")}</tbody></table></div>`;
+    wrap.innerHTML = `<div class="table-wrap"><table class="data compact"><thead><tr><th>时间</th><th>模型 / 供应商</th><th class="num">Tokens</th><th class="num">成本/积分</th><th class="num">命中</th><th class="num">耗时</th><th>状态</th></tr></thead><tbody>${(detail.events || []).map(r => `<tr><td class="nowrap">${fmtDateTime(r.ts, true)}</td><td><div class="cell-model">${esc(r.model || "(未知)")}</div><div class="sub">${esc(r.provider || "")}</div></td><td class="num">${fmt(r.tokens)}</td><td class="num">${r.cost != null ? `<b>${fmtMoney(r.cost, { precise: true })}</b>${r.credits ? `<div class="sub">${fmtCredits(r.credits)} 积分</div>` : ""}` : (r.credits ? fmtCredits(r.credits) + " 分" : moneyHtml(r.cost))}</td><td class="num">${fmtPct(r.cache_hit, 0)}</td><td class="num">${r.latency_ms ? fmtMs(r.latency_ms) : "—"}</td><td><span class="pill ${r.status === "ok" ? "ok" : "err"}">${r.status === "ok" ? "成功" : "异常"}</span></td></tr>`).join("")}</tbody></table></div>`;
   }
 }
 
@@ -1788,6 +1871,17 @@ function setCurrency(cur) {
   $$("#curSeg button").forEach(b => b.classList.toggle("on", b.dataset.cur === state.currency));
   renderCurrent(true);
 }
+async function setCreditPlan(client, plan, custom) {
+  try {
+    const q = `client=${encodeURIComponent(client)}&plan=${encodeURIComponent(plan)}${custom ? "&custom=" + encodeURIComponent(custom) : ""}`;
+    const res = await postJSON(`/api/credits-plan?${q}`, 60000);
+    state.creditPricing = res.pricing;
+    const info = res.info || {};
+    toast(`已切换为「${info.plan_name || plan}」· ${info.symbol || ""}${info.unit_price != null ? Number(info.unit_price).toFixed(5).replace(/0+$/, "").replace(/\.$/, "") : ""} / 积分，历史成本已重算`, "ok");
+    renderCurrent(true);
+  } catch (e) { toast("切换失败：" + e.message, "err"); }
+}
+
 async function refreshFx() {
   try {
     const rate = await getJSON("/api/fx?refresh=true");
@@ -1852,8 +1946,10 @@ function wireEvents() {
   $("#sideMask").addEventListener("click", () => { $("#sidebar").classList.remove("open"); $("#sideMask").classList.remove("open"); });
   $$(".nav-item[data-view]").forEach(a => a.addEventListener("click", () => { $("#sidebar").classList.remove("open"); $("#sideMask").classList.remove("open"); }));
   window.addEventListener("hashchange", () => {
-    const v = location.hash.slice(1) || "overview";
-    if (v !== state.view) { state.view = VIEWS[v] ? v : "overview"; renderCurrent(false); }
+    const parsed = parseHash();
+    if (parsed.params.has("client")) state.client = parsed.params.get("client") || "";
+    if (parsed.params.has("days")) state.days = Number(parsed.params.get("days")) || 0;
+    if (parsed.view !== state.view || parsed.params.has("client")) { state.view = parsed.view; renderCurrent(false); }
   });
   window.addEventListener("scroll", () => { $(".topbar").classList.toggle("scrolled", window.scrollY > 4); }, { passive: true });
 
@@ -1872,6 +1968,14 @@ function wireEvents() {
     if (act === "set-theme") { state.themePref = el.dataset.theme; localStorage.setItem("tp.themePref", state.themePref); applyTheme(); renderCurrent(true); return; }
     if (act === "set-days") { state.days = Number(el.dataset.days); renderCurrent(true); return; }
     if (act === "fx-refresh") { refreshFx(); return; }
+    if (act === "credit-plan") { setCreditPlan(el.dataset.client, el.dataset.plan, null); return; }
+    if (act === "credit-custom") {
+      const input = document.getElementById("creditCustom-" + el.dataset.client);
+      const val = input ? input.value.trim() : "";
+      if (!val || !(Number(val) > 0)) { toast("请输入大于 0 的每积分单价", "err"); return; }
+      setCreditPlan(el.dataset.client, "custom", val);
+      return;
+    }
 
     // charts
     if (act === "trend-metric") { state.trendMetric = el.dataset.m || "tokens"; renderCurrent(true); return; }
@@ -2000,6 +2104,14 @@ function paintCatalog() {
   }
 }
 
+function parseHash() {
+  const raw = location.hash.slice(1) || "overview";
+  const idx = raw.indexOf("?");
+  const v = idx >= 0 ? raw.slice(0, idx) : raw;
+  const params = new URLSearchParams(idx >= 0 ? raw.slice(idx + 1) : "");
+  return { view: VIEWS[v] ? v : "overview", params };
+}
+
 /* ---------------- Boot ---------------- */
 async function boot() {
   // theme before paint
@@ -2011,8 +2123,10 @@ async function boot() {
   if (window.matchMedia) {
     try { window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (state.themePref === "auto") applyTheme(); }); } catch (_e) { /* ignore */ }
   }
-  const hashView = location.hash.slice(1);
-  state.view = VIEWS[hashView] ? hashView : "overview";
+  const parsed = parseHash();
+  state.view = parsed.view;
+  if (parsed.params.has("client")) state.client = parsed.params.get("client") || "";
+  if (parsed.params.has("days")) state.days = Number(parsed.params.get("days")) || state.days;
   try {
     const [meta, fx] = await Promise.all([getJSON("/api/meta"), getJSON("/api/fx").catch(() => null)]);
     state.meta = meta;

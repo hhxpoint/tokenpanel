@@ -266,8 +266,9 @@ def _run_locked(
 
     runtime.scan_note(f"完成：共新增 {total_added} 条")
     runtime.scan_finished(total_added)
-    if total_added or force or recalc_all:
-        runtime.data_updated()
+    if total_added or force or recalc_all or priced:
+        # 即使没有新增事件，成本重算（如积分口径变化）也可能改变展示数据
+        runtime.data_updated(total_added)
     return {
         "status": "ok",
         "elapsed_ms": int((time.time() - started) * 1000),

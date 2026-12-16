@@ -209,6 +209,8 @@ def handle_get(path: str, q: dict) -> tuple[int, str, bytes]:
         return ok(prompt)
     if path == "/api/fx":
         return ok(fx.get(force=_bool(q, "refresh")))
+    if path == "/api/credits-pricing":
+        return ok(pricing.all_credit_pricing())
     if path == "/api/catalog":
         return ok(catalog.load())
     if path == "/api/blogs":
@@ -252,6 +254,22 @@ def handle_post(path: str, q: dict) -> tuple[int, str, bytes]:
             "stats": data.get("stats", {}),
             "ttl": feeds.TTL_SEC,
         })
+    if path == "/api/credits-plan":
+        client = _str(q, "client")
+        plan = _str(q, "plan")
+        custom_raw = _str(q, "custom")
+        custom = None
+        if custom_raw:
+            try:
+                custom = float(custom_raw)
+            except ValueError:
+                return 400, JSON, _json_bytes({"error": "自定义单价必须是数字"})
+        try:
+            info = pricing.set_credit_plan(client, plan, custom)
+        except ValueError as exc:
+            return 400, JSON, _json_bytes({"error": str(exc)})
+        runtime.data_updated()
+        return ok({"ok": True, "info": info, "pricing": pricing.all_credit_pricing()})
     if path == "/api/heartbeat":
         runtime.beat()
         return ok({"ok": True})

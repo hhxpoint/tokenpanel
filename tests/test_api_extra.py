@@ -145,3 +145,34 @@ def test_health_lite_and_export_with_client(server):
     with urllib.request.urlopen(server + "/api/export?days=0&client=claude", timeout=15) as resp:
         blob = resp.read().decode("utf-8-sig")
     assert "供应商" in blob and "Anthropic" in blob and "dfmodel" not in blob
+
+
+def test_credit_pricing_endpoints(server):
+    with db.session() as conn:
+        db.upsert_events(conn, [Adapter.event(
+            client="qoder-cn", session_id="q1", event_key="cq1", ts_ms=NOW - 1000,
+            project="demo", model="dfmodel", credits=1000, provider="Qoder CN", source="qoder-cn",
+        )])
+    pricing_doc = json.loads(_get(server + "/api/credits-pricing")[1])
+    items = {i["client"]: i for i in pricing_doc["items"]}
+    assert items["qoder-cn"]["unit_price"] == 0.04 and items["qoder-cn"]["currency"] == "CNY"
+    assert items["qoder"]["unit_price"] == pytest.approx(20 / 1500)
+
+    # 默认资源包口径：1,000 积分 = 40 元
+    req = urllib.request.Request(server + "/api/credits-plan?client=qoder-cn&plan=pro", data=b"", method="POST")
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        out = json.loads(resp.read())
+    assert out["ok"] is True and out["info"]["plan"] == "pro"
+    assert out["info"]["unit_price"] == pytest.approx(0.0295)
+
+    ov = json.loads(_get(server + "/api/overview?days=0&client=qoder-cn")[1])
+    assert ov["credits"] == 1000
+    assert ov["cost"] == pytest.approx(29.5 / 7.0, rel=1e-3), "59 元/2000 积分 × 1000 = 29.5 元（按 7.0 汇率折回）"
+    row = json.loads(_get(server + "/api/requests?days=0&client=qoder-cn")[1])["rows"][0]
+    assert row["cost_src"] == "credit" and row["cost_usd"] == pytest.approx(29.5 / 7.0, rel=1e-3)
+
+    # 非法方案返回 400
+    req = urllib.request.Request(server + "/api/credits-plan?client=qoder-cn&plan=bad", data=b"", method="POST")
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(req, timeout=15)
+    assert exc.value.code == 400

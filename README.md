@@ -51,6 +51,7 @@ exe 没有做代码签名，首次运行会弹这个提示。需要说明的是�
 - **逐次精确** — 能拿到逐条 usage 的就精确到每一次 API 调用，含缓存读写、推理 token、请求耗时与首字延迟
 - **CC Switch 数据融合** — 读取 `~/.cc-switch/cc-switch.db` 的请求日志（成本 / 延迟 / 首字 / 状态码），按同一事件键与原生日志合并去重，不重复计数
 - **Qoder 专属采集（CC Switch 未覆盖）** — 同时解析 Qoder CN（`~/.qoder-cn`）与 Qoder 国际版（`~/.qoder`）：当 token 字段被置零时，按请求记录 **Credits 积分** 与模型明细；有 token 的自定义模型按 Anthropic / OpenAI 口径自动换算新输入
+- **Qoder 积分官方口径折算成本** — Qoder CN 默认按官方个人资源包 **40 元 / 1,000 Credits（¥0.04/积分）** 折算；可在设置页切换为 Pro（59 元/2,000）、Pro+（169 元/6,000）、Ultra（559 元/20,000）、Teams（99 元/3,000）的有效单价或自定义单价；Qoder 国际版按官方美元口径（默认 20 美元 / 1,500 Credits）。切换后立即重算全部历史成本，数据来源与文档链接一并展示
 - **双币种显示** — 成本统一以 USD 存储，按公开汇率折算为 ¥ / $ 展示，可随时切换
 - **价格对比** — 250+ 型号单价表（含 Claude Opus 5.5、GLM-5.4、DeepSeek V4.1、Kimi、MiniMax 等），标注核实状态与来源
 
@@ -88,8 +89,8 @@ exe 没有做代码签名，首次运行会弹这个提示。需要说明的是�
 | **DeepSeek Harness (dsh)** | `~/.dsh/sessions/**/session.v4.jsonl.zstd` | 逐次调用 | 价格表回算 / CC Switch 增强 |
 | **OpenCode** | `~/.local/share/opencode/opencode.db` | 逐次调用 | 原生 `cost` |
 | **WorkBuddy** | `~/.workbuddy/projects/**/*.jsonl` + `workbuddy.db` | 逐次 `rawUsage` + 会话 credit 快照 | 价格表回算 / credits |
-| **Qoder CN** | `~/.qoder-cn/projects/**/*.jsonl` | 逐次调用（tokens 或 Credits 积分） | 积分 + 价格表回算 |
-| **Qoder（国际版）** | `~/.qoder/projects/**/*.jsonl` | 逐次调用 | 积分 + 价格表回算 |
+| **Qoder CN** | `~/.qoder-cn/projects/**/*.jsonl` | 逐次调用（tokens 或 Credits 积分） | Credits 按官方口径折算 / 价格表回算 |
+| **Qoder（国际版）** | `~/.qoder/projects/**/*.jsonl` | 逐次调用 | Credits 按官方美元口径折算 / 价格表回算 |
 | **ZCode** | `~/.zcode/cli/db/db.sqlite` → `model_usage` | 逐次调用 + 耗时 / 首字 / 状态 | 价格表回算 |
 | **CodeBuddy Code** | `~/.codebuddy/projects/**/*.jsonl` | 逐次调用 | 价格表回算 / credits |
 | **CodeBuddy IDE** | `AppData/Local/CodeBuddyExtension/Data/**/history/**/index.json` | 逐请求 | 价格表回算 / credits |
@@ -112,8 +113,10 @@ exe 没有做代码签名，首次运行会弹这个提示。需要说明的是�
 
 CC Switch 只接管 Qoder 的 provider 配置，不统计它的用量。TokenPanel 直接解析 Qoder 会话转录：
 
-- Qoder CN 的 assistant 消息沿用 Anthropic 形状的 `usage`，但大多数账号的 token 字段被置零、`credits`（积分）有真实数值——面板把它作为 **积分** 指标独立展示，不冒充美元
+- Qoder CN 的 assistant 消息沿用 Anthropic 形状的 `usage`，但大多数账号的 token 字段被置零、`credits`（积分）有真实数值——面板同时记录 **积分** 并折算为成本
+- **成本换算依据官方定价**（2026-12-16 核对）：Qoder CN 官方个人资源包 40 元 / 1,000 Credits（¥0.04/积分，默认口径）；订阅方案 Pro 59 元/2,000、Pro+ 169 元/6,000、Ultra 559 元/20,000、Teams 99 元/3,000 可一键切换；来源：[Qoder CN 计费说明（阿里云帮助中心）](https://help.aliyun.com/zh/lingma/billing-description) 与 [Qoder CN Credits 文档](https://docs.qoder.cn/product-overview/credits)。Qoder 国际版 Credits 与国内不等价、不可互通，单独按 [Qoder Pricing 官方文档](https://docs.qoder.com/zh/account/pricing) 的美元口径（默认 20 美元 / 1,500 Credits）折算
 - 使用自定义模型时若写入真实 token，按 `customProviderId` 对应 provider 的协议（Anthropic / OpenAI）自动换算「新输入 + 缓存读写」
+- 积分原始值与折算成本在请求日志、会话、客户端卡片中同时展示；切换计价口径后立即重算历史成本，无需重新扫描
 - 流式快照按 `message.id` 合并取最大值；子代理转录归入父会话并去重
 - 同时盘点 Qoder 的技能、MCP 与插件
 
@@ -165,7 +168,7 @@ python -m tokenpanel serve       # 浏览器打开 http://127.0.0.1:8765
 | **插件 / 提示词** | 已安装插件与启用状态；自定义命令与提示词模板 |
 | **模型价格** | 平台单价表、官方来源链接、汇率换算 |
 | **技术动态** | 26 个官方源（厂商博客 + arXiv 论文） |
-| **设置** | 主题、显示货币、汇率、默认时间范围、数据与同步、运行状态、更新检查 |
+| **设置** | 主题、显示货币、汇率、默认时间范围、Qoder 积分计价（官方方案 / 自定义单价）、数据与同步、运行状态、更新检查 |
 
 右上角可在 **今天 / 7 天 / 30 天 / 90 天 / 1 年 / 全部** 之间切换，并在 **¥ CNY / $ USD** 之间切换显示货币。
 
@@ -252,6 +255,7 @@ python -m tokenpanel serve --port 8765  # 仅启动网页服务
 | `GET /api/health?lite=1` | 数据版本、实时同步状态、扫描进度、依赖、未定价模型、告警 |
 | `GET /api/export?days=&client=` | 导出 CSV（UTF-8 BOM） |
 | `GET /api/catalog` · `GET /api/fx` | 模型价格总表 / 汇率 |
+| `GET /api/credits-pricing` · `POST /api/credits-plan?client=&plan=&custom=` | 积分的官方计价口径与换算信息 / 切换方案并重算历史成本 |
 | `GET /api/blogs` · `POST /api/blogs/refresh` | 技术动态缓存 / 主动抓取 |
 | `GET /api/diagnostics` | 诊断包 zip |
 | `GET /api/version` · `GET /api/update` | 版本信息 / 检查更新 |
@@ -281,7 +285,7 @@ python -m tokenpanel serve --port 8765  # 仅启动网页服务
 ```bash
 python -m pip install -r requirements.txt -r requirements-dev.txt
 
-python -m pytest                          # 175 项单元/集成测试
+python -m pytest                          # 181 项单元/集成测试
 python -m pytest --cov=tokenpanel         # 覆盖率门槛 70%（当前 ~72.7%）
 python -m ruff check tokenpanel tests launch.py
 python -m mypy tokenpanel
@@ -314,7 +318,7 @@ python -m tokenpanel selftest             # 端到端自检，含本地服务
 - 「新输入」：Anthropic 口径本身不含缓存；OpenAI / Gemini / ZCode / WorkBuddy / CodeBuddy 等含缓存的计数在入库时已扣除缓存读写
 - 缓存命中率 = 缓存读 / (新输入 + 缓存读 + 缓存写)
 - 速度 = 输出 token / (耗时 − 首字延迟)，仅对有耗时数据的请求统计
-- Qoder 积分（credits）与 WorkBuddy credit 是各自平台的计费点数，**不折算为美元**，在界面中单独展示
+- Qoder Credits 按官方公开定价折算成本（默认个人资源包：Qoder CN 40 元 / 1,000 Credits，国际版 20 美元 / 1,500 Credits；可切换订阅方案有效单价或自定义），统一以 USD 存储、按汇率折算展示，原始积分值始终保留；WorkBuddy credit 暂无官方兑换口径，单独展示不折算
 - 未定价模型成本为 `NULL`，显示为「—」，不猜测
 
 ## 许可
